@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Order, ProcessState, Provider } from '../types';
+import { SearchableSelect } from './ui/SearchableSelect';
 import {
   FileText,
   Truck,
@@ -40,6 +41,40 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState<string>('todos');
   const [isSelectProviderOpen, setIsSelectProviderOpen] = useState(false);
+  const [selectedNewOrderProviderId, setSelectedNewOrderProviderId] = useState<string>('');
+
+  // Opciones memoizadas de proveedores activos para SearchableSelect
+  const activeProviderOptions = useMemo(() => {
+    return providers
+      .filter((p) => p.active !== false)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((p) => {
+        const metaParts = [p.commercialName, p.rubro, p.code].filter(
+          (val, idx, arr) => Boolean(val && val.trim()) && val !== p.name && arr.indexOf(val) === idx
+        );
+        return {
+          value: p.id,
+          label: p.name,
+          sublabel: metaParts.length > 0 ? metaParts.join(' · ') : 'General',
+        };
+      });
+  }, [providers]);
+
+  const selectedNewOrderProvider = useMemo(
+    () => providers.find((p) => p.id === selectedNewOrderProviderId),
+    [providers, selectedNewOrderProviderId]
+  );
+
+  const handleCloseSelectProvider = () => {
+    setIsSelectProviderOpen(false);
+    setSelectedNewOrderProviderId('');
+  };
+
+  const handleConfirmNewOrderProvider = () => {
+    if (!selectedNewOrderProvider) return;
+    handleCloseSelectProvider();
+    if (onNewOrder) onNewOrder(selectedNewOrderProvider);
+  };
 
   // Payment modal quick state
   const [payingOrder, setPayingOrder] = useState<Order | null>(null);
@@ -573,7 +608,7 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
       {/* MODAL: SELECCIONAR PROVEEDOR PARA NUEVO PEDIDO */}
       {isSelectProviderOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-5">
             <div className="flex items-center justify-between border-b pb-3 border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center font-bold">
@@ -584,61 +619,74 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
                     Generar Pedido a Proveedor
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Selecciona a qué proveedor realizarás la compra
+                    Busca y selecciona el proveedor para iniciar la compra
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setIsSelectProviderOpen(false)}
+                onClick={handleCloseSelectProvider}
                 className="text-slate-400 hover:text-slate-600 p-1"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-2 max-h-72 overflow-y-auto no-scrollbar">
-              {providers.filter((p) => p.active !== false).length === 0 ? (
-                <p className="text-center text-xs text-slate-400 py-4">
-                  No hay proveedores activos registrados en el sistema.
-                </p>
-              ) : (
-                providers
-                  .filter((p) => p.active !== false)
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setIsSelectProviderOpen(false);
-                        if (onNewOrder) onNewOrder(p);
-                      }}
-                      className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-orange-500 hover:bg-orange-50/50 transition flex items-center justify-between group"
-                    >
-                      <div>
-                        <span className="font-extrabold text-xs text-slate-900 block group-hover:text-orange-700">
-                          {p.name}
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          {p.commercialName || p.rubro || 'General'}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition">
-                        Armar Pedido →
-                      </span>
-                    </button>
-                  ))
-              )}
-            </div>
+            {activeProviderOptions.length === 0 ? (
+              <p className="text-center text-xs text-slate-400 py-4">
+                No hay proveedores activos registrados en el sistema.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Proveedor
+                  </label>
+                  <SearchableSelect
+                    options={activeProviderOptions}
+                    value={selectedNewOrderProviderId}
+                    onChange={setSelectedNewOrderProviderId}
+                    placeholder="Seleccionar proveedor..."
+                    searchPlaceholder="Buscar proveedor por nombre, rubro o código..."
+                    autoFocusSearch={true}
+                  />
+                </div>
 
-            <div className="pt-2 border-t border-slate-100 flex justify-end">
+                {selectedNewOrderProvider && (
+                  <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-200 flex items-center justify-between text-xs">
+                    <div className="min-w-0">
+                      <span className="font-extrabold text-slate-900 block truncate">
+                        {selectedNewOrderProvider.name}
+                      </span>
+                      <span className="text-[11px] text-slate-600 block truncate">
+                        {selectedNewOrderProvider.commercialName || selectedNewOrderProvider.rubro || 'General'}
+                        {selectedNewOrderProvider.code ? ` · ${selectedNewOrderProvider.code}` : ''}
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-bold text-[10px] shrink-0">
+                      Seleccionado
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setIsSelectProviderOpen(false)}
+                onClick={handleCloseSelectProvider}
                 className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
               >
                 Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!selectedNewOrderProvider}
+                onClick={handleConfirmNewOrderProvider}
+                className="px-4 py-2 text-xs font-black text-white bg-orange-600 hover:bg-orange-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl shadow-sm transition"
+              >
+                Armar Pedido →
               </button>
             </div>
           </div>

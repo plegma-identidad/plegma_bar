@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, DollarSign, CreditCard, Layers, CheckCircle2, AlertCircle, Plus, Trash2, Split } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, SelectInput, TextInput } from '../ui/Form';
-import { SaleOrder, SaleOrderItem, SplitPaymentLine, Client } from '../../types';
+import { SaleOrder, SaleOrderItem, SplitPaymentLine, Client, OperativeCashBox } from '../../types';
 
 interface SplitBillingModalProps {
   order: SaleOrder;
   clients?: Client[];
+  operativeCashBoxes?: OperativeCashBox[];
   onClose: () => void;
   onConfirmBilling: (billingData: {
     paymentCondition: 'Contado' | 'Cuenta Corriente' | 'Invitación' | 'Gift Card' | 'Consumo Empleado';
@@ -23,39 +24,55 @@ interface SplitBillingModalProps {
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0 }).format(n);
 
-const AVAILABLE_PAYMENT_METHODS = [
-  { id: 'efectivo', name: 'Efectivo Caja Principal' },
-  { id: 'mp_franco', name: 'Mercado Pago Franco' },
-  { id: 'mp_fer', name: 'Mercado Pago Fer' },
-  { id: 'posnet_debito', name: 'Tarjeta Débito (Posnet)' },
-  { id: 'posnet_credito', name: 'Tarjeta Crédito (Posnet)' },
-  { id: 'transferencia', name: 'Transferencia Bancaria' },
-  { id: 'cuenta_corriente', name: 'Pago Cuenta Corriente (Fiado)' },
-];
+const isNonCashPaymentBox = (boxName: string): boolean => {
+  const norm = (boxName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  return (
+    norm.includes('cuenta corriente') ||
+    norm.includes('cta cte') ||
+    norm.includes('cta. cte') ||
+    norm.includes('cortesia') ||
+    norm.includes('invitacion')
+  );
+};
 
-export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, clients = [], onClose, onConfirmBilling }) => {
+export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
+  order,
+  clients = [],
+  operativeCashBoxes = [],
+  onClose,
+  onConfirmBilling,
+}) => {
   const [billingMode, setBillingMode] = useState<'total' | 'parcial_productos' | 'parcial_monto' | 'multiples_medios'>('total');
-  
+
+  // Solo cajas operativas activas reales de cobro (excluyendo Cta Cte y Cortesía/Invitación)
+  const activeCashBoxes = useMemo(
+    () =>
+      (operativeCashBoxes || [])
+        .filter((b) => b && b.active !== false && !isNonCashPaymentBox(b.name))
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    [operativeCashBoxes]
+  );
+
   // Independent Condition & Method
   const [paymentCondition, setPaymentCondition] = useState<'Contado' | 'Cuenta Corriente' | 'Invitación' | 'Gift Card' | 'Consumo Empleado'>('Contado');
-  const [primaryMethodId, setPrimaryMethodId] = useState('efectivo');
+  const [primaryMethodId, setPrimaryMethodId] = useState<string>(() => activeCashBoxes[0]?.id || '');
+
+  // Asegurar que primaryMethodId siempre apunte a una caja operativa activa válida
+  useEffect(() => {
+    if (activeCashBoxes.length > 0 && !activeCashBoxes.some((b) => b.id === primaryMethodId)) {
+      setPrimaryMethodId(activeCashBoxes[0].id);
+    } else if (activeCashBoxes.length === 0 && primaryMethodId) {
+      setPrimaryMethodId('');
+    }
+  }, [activeCashBoxes, primaryMethodId]);
 
   const handleConditionChange = (cond: 'Contado' | 'Cuenta Corriente' | 'Invitación' | 'Gift Card' | 'Consumo Empleado') => {
     setPaymentCondition(cond);
-    if (cond === 'Cuenta Corriente') {
-      setPrimaryMethodId('cuenta_corriente');
-    } else if (primaryMethodId === 'cuenta_corriente') {
-      setPrimaryMethodId('efectivo');
-    }
-  };
-
-  const handlePrimaryMethodChange = (methodId: string) => {
-    setPrimaryMethodId(methodId);
-    if (methodId === 'cuenta_corriente') {
-      setPaymentCondition('Cuenta Corriente');
-    } else if (paymentCondition === 'Cuenta Corriente') {
-      setPaymentCondition('Contado');
-    }
+    setError('');
   };
 
   // Parcial por Productos selection
@@ -64,24 +81,32 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
   // Parcial por Monto state
   const [customAmount, setCustomAmount] = useState<string>(String(order.totalAmount));
 
-  // Múltiples Medios state
-  const [splitLines, setSplitLines] = useState<SplitPaymentLine[]>([
-    { id: 'split-1', paymentMethodId: 'efectivo', paymentMethodName: 'Efectivo Caja Principal', amount: Math.round(order.totalAmount / 2) },
-    { id: 'split-2', paymentMethodId: 'mp_franco', paymentMethodName: 'Mercado Pago Franco', amount: Math.round(order.totalAmount / 2) },
-  ]);
+  // Múltiples Medios state inicializado con las cajas operativas activas
+  const [splitLines, setSplitLines] = useState<SplitPaymentLine[]>(() => {
+    if (activeCashBoxes.length >= 2) {
+      const half = Math.round(order.totalAmount / 2);
+      return [
+        { id: 'split-1', paymentMethodId: activeCashBoxes[0].id, paymentMethodName: activeCashBoxes[0].name, amount: half },
+        { id: 'split-2', paymentMethodId: activeCashBoxes[1].id, paymentMethodName: activeCashBoxes[1].name, amount: order.totalAmount - half },
+      ];
+    }
+    if (activeCashBoxes.length === 1) {
+      return [
+        { id: 'split-1', paymentMethodId: activeCashBoxes[0].id, paymentMethodName: activeCashBoxes[0].name, amount: order.totalAmount },
+      ];
+    }
+    return [];
+  });
 
   const [notes, setNotes] = useState('');
   const [requester, setRequester] = useState('');
   const [pickedUpBy, setPickedUpBy] = useState('');
   const [error, setError] = useState('');
 
-  const isCurrentAccountPayment =
-    paymentCondition === 'Cuenta Corriente' ||
-    (billingMode === 'multiples_medios' &&
-      splitLines.some((l) => l.paymentMethodId === 'cuenta_corriente' && l.amount > 0));
+  const isCurrentAccountPayment = paymentCondition === 'Cuenta Corriente';
 
   // Calculate totals based on mode
-  const calculatedTotal = React.useMemo(() => {
+  const calculatedTotal = useMemo(() => {
     if (billingMode === 'total') return order.totalAmount;
     if (billingMode === 'parcial_productos') {
       return order.items
@@ -107,11 +132,12 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
   };
 
   const handleAddSplitLine = () => {
-    const defaultMethod = AVAILABLE_PAYMENT_METHODS[0];
+    const defaultBox = activeCashBoxes[0];
+    if (!defaultBox) return;
     const newLine: SplitPaymentLine = {
       id: 'split-' + Date.now(),
-      paymentMethodId: defaultMethod.id,
-      paymentMethodName: defaultMethod.name,
+      paymentMethodId: defaultBox.id,
+      paymentMethodName: defaultBox.name,
       amount: 0,
     };
     setSplitLines([...splitLines, newLine]);
@@ -122,8 +148,8 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
       splitLines.map((l) => {
         if (l.id === id) {
           if (field === 'paymentMethodId') {
-            const m = AVAILABLE_PAYMENT_METHODS.find((met) => met.id === value);
-            return { ...l, paymentMethodId: value, paymentMethodName: m?.name || value };
+            const box = activeCashBoxes.find((b) => b.id === value);
+            return { ...l, paymentMethodId: value, paymentMethodName: box?.name || value };
           }
           return { ...l, [field]: value };
         }
@@ -149,10 +175,26 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
       return;
     }
 
+    if (paymentCondition === 'Contado' && activeCashBoxes.length === 0) {
+      setError('No hay cajas operativas activas disponibles. Active al menos una caja operativa en Control de Caja.');
+      return;
+    }
+
+    if (paymentCondition === 'Contado' && billingMode !== 'multiples_medios' && !primaryMethodId) {
+      setError('Debe seleccionar una caja operativa activa en "Medio de Pago / Cuenta".');
+      return;
+    }
+
+    if (billingMode === 'multiples_medios' && splitLines.length === 0) {
+      setError('Debe agregar al menos una caja operativa en Múltiples Medios.');
+      return;
+    }
+
+    const selectedBox = activeCashBoxes.find((b) => b.id === primaryMethodId);
     const primaryMethodName =
       paymentCondition === 'Cuenta Corriente'
         ? 'Cuenta Corriente'
-        : AVAILABLE_PAYMENT_METHODS.find((m) => m.id === primaryMethodId)?.name || 'Efectivo';
+        : selectedBox?.name || paymentCondition;
 
     onConfirmBilling({
       paymentCondition,
@@ -252,13 +294,21 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
               />
             </FormField>
 
-            {billingMode !== 'multiples_medios' && (
+            {billingMode !== 'multiples_medios' &&
+              paymentCondition !== 'Cuenta Corriente' &&
+              paymentCondition !== 'Invitación' && (
               <FormField label="Medio de Pago / Cuenta">
-                <SelectInput
-                  value={primaryMethodId}
-                  onChange={(e) => handlePrimaryMethodChange(e.target.value)}
-                  options={AVAILABLE_PAYMENT_METHODS.map((m) => ({ value: m.id, label: m.name }))}
-                />
+                {activeCashBoxes.length > 0 ? (
+                  <SelectInput
+                    value={primaryMethodId}
+                    onChange={(e) => setPrimaryMethodId(e.target.value)}
+                    options={activeCashBoxes.map((b) => ({ value: b.id, label: b.name }))}
+                  />
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                    No hay cajas operativas activas configuradas.
+                  </div>
+                )}
               </FormField>
             )}
           </div>
@@ -355,41 +405,53 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700">Desglose de Medios de Pago Combinados:</span>
-                <Button variant="secondary" size="sm" onClick={handleAddSplitLine} leftIcon={<Plus className="w-3.5 h-3.5" />}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleAddSplitLine}
+                  disabled={activeCashBoxes.length === 0}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                >
                   Añadir Medio
                 </Button>
               </div>
 
-              <div className="space-y-2">
-                {splitLines.map((line) => (
-                  <div key={line.id} className="flex items-center space-x-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                    <div className="flex-1">
-                      <SelectInput
-                        value={line.paymentMethodId}
-                        onChange={(e) => handleUpdateSplitLine(line.id, 'paymentMethodId', e.target.value)}
-                        options={AVAILABLE_PAYMENT_METHODS.map((m) => ({ value: m.id, label: m.name }))}
-                      />
+              {activeCashBoxes.length === 0 ? (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  No hay cajas operativas activas configuradas para combinar medios de pago.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {splitLines.map((line) => (
+                    <div key={line.id} className="flex items-center space-x-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                      <div className="flex-1">
+                        <SelectInput
+                          value={line.paymentMethodId}
+                          onChange={(e) => handleUpdateSplitLine(line.id, 'paymentMethodId', e.target.value)}
+                          options={activeCashBoxes.map((b) => ({ value: b.id, label: b.name }))}
+                        />
+                      </div>
+                      <div className="w-32">
+                        <TextInput
+                          type="number"
+                          value={String(line.amount)}
+                          onChange={(e) => handleUpdateSplitLine(line.id, 'amount', parseFloat(e.target.value) || 0)}
+                          placeholder="Monto"
+                        />
+                      </div>
+                      {splitLines.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSplitLine(line.id)}
+                          className="p-2 text-slate-400 hover:text-rose-600 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
-                    <div className="w-32">
-                      <TextInput
-                        type="number"
-                        value={String(line.amount)}
-                        onChange={(e) => handleUpdateSplitLine(line.id, 'amount', parseFloat(e.target.value) || 0)}
-                        placeholder="Monto"
-                      />
-                    </div>
-                    {splitLines.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSplitLine(line.id)}
-                        className="p-2 text-slate-400 hover:text-rose-600 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

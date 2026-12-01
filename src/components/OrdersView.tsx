@@ -69,6 +69,7 @@ export function OrdersView() {
     clients,
     cashShifts,
     cashLines,
+    operativeCashBoxes,
     employees,
     createSaleOrder,
     updateSaleOrder,
@@ -765,6 +766,7 @@ export function OrdersView() {
           employees={employees}
           activeCashShift={activeShift}
           activeCashLines={cashLines}
+          operativeCashBoxes={operativeCashBoxes}
           onClose={() => setBillingOrder(null)}
           onConfirmBilling={handleConfirmBilling}
         />

@@ -224,6 +224,11 @@ interface AppContextType {
   transferCashBetweenLines: (payload: { sourceLineId: string; targetLineId: string; amount: number; notes?: string }) => Promise<{ success: boolean; message: string }>;
   closeCashLine: (lineId: string, realAmount: number, differenceNotes?: string) => Promise<{ success: boolean; message: string }>;
   closeCashShift: (shiftId: string) => Promise<{ success: boolean; message: string }>;
+  closeCashShiftBlind: (
+    shiftId: string,
+    declaredLines: { lineId: string; realAmount: number; notes?: string }[],
+    shiftClosingNotes?: string
+  ) => Promise<{ success: boolean; message: string; totalDifference?: number }>;
   reconcileCashShift: (shiftId: string) => Promise<{ success: boolean; message: string }>;
   voidCashShift: (shiftId: string, reason: string) => Promise<{ success: boolean; message: string }>;
   addOrUpdateOperativeCashBox: (box: Partial<OperativeCashBox>) => Promise<{ success: boolean; message: string; box?: OperativeCashBox }>;
@@ -1920,6 +1925,106 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true, message: `Caja de turno "${targetShift.name}" cerrada correctamente.` };
   };
 
+  // Cierre atómico de Turno en Ciego (cierra todas las líneas con los montos reales declarados sin exposición previa del teórico)
+  const closeCashShiftBlind = async (
+    shiftId: string,
+    declaredLines: { lineId: string; realAmount: number; notes?: string }[],
+    shiftClosingNotes?: string
+  ): Promise<{ success: boolean; message: string; totalDifference?: number }> => {
+    const targetShift = cashShifts.find((s) => s.id === shiftId);
+    if (!targetShift) return { success: false, message: 'Caja de turno no encontrada.' };
+
+    const shiftLines = cashLines.filter((l) => l.shiftId === shiftId);
+    if (shiftLines.length === 0) {
+      return { success: false, message: 'La caja de turno no posee cajas registradas.' };
+    }
+
+    const declaredMap = new Map<string, { realAmount: number; notes?: string }>(
+      declaredLines.map((d) => [d.lineId, { realAmount: d.realAmount, notes: d.notes }])
+    );
+
+    // Validar que todas las cajas abiertas tengan un monto real numérico declarado
+    for (const line of shiftLines) {
+      if (line.status === 'Abierta') {
+        const decl = declaredMap.get(line.id);
+        if (!decl || decl.realAmount === undefined || decl.realAmount === null || isNaN(decl.realAmount) || decl.realAmount < 0) {
+          return {
+            success: false,
+            message: `Debe ingresar un monto real válido (>= $0) para la caja "${line.boxType}".`,
+          };
+        }
+      }
+    }
+
+    const nowStr = getNowStr();
+    const activeUser = users.find((u) => u.id === activeUserId);
+    const updatedLinesMap = new Map<string, CashLine>();
+    let totalDiff = 0;
+
+    for (const line of shiftLines) {
+      if (line.status === 'Abierta') {
+        const decl = declaredMap.get(line.id)!;
+        const theoreticalAmount =
+          line.initialAmount + line.ticketsTotal - line.expensesTotal - line.withdrawalsTotal;
+        const difference = decl.realAmount - theoreticalAmount;
+        totalDiff += difference;
+
+        const updatedLine: CashLine = {
+          ...line,
+          theoreticalAmount,
+          realAmount: decl.realAmount,
+          difference,
+          differenceNotes: decl.notes?.trim() || undefined,
+          status: 'Cerrada',
+          closedAt: nowStr,
+        };
+
+        await cashService.saveLine(updatedLine);
+        updatedLinesMap.set(line.id, updatedLine);
+
+        if (difference !== 0) {
+          const createdLog = await auditLogsService.create({
+            timestamp: nowStr,
+            userId: activeUserId,
+            userName: activeUser?.name || 'Administrador',
+            action: 'Cierre en Ciego con Diferencia',
+            entityType: 'pago',
+            entityId: line.id,
+            oldValue: `Teórico: $${theoreticalAmount}`,
+            newValue: `Real: $${decl.realAmount} (Dif: ${difference > 0 ? '+' : ''}$${difference})`,
+            details: `Cierre a ciegas de caja "${line.boxType}" en turno "${targetShift.name}".${decl.notes ? ` Obs: ${decl.notes.trim()}` : ''}`,
+          });
+          setAuditLogs((prev) => [createdLog, ...prev]);
+        }
+      } else {
+        totalDiff += line.difference || 0;
+      }
+    }
+
+    setCashLines((prev) => prev.map((l) => updatedLinesMap.get(l.id) || l));
+
+    const combinedNotes = [targetShift.notes, shiftClosingNotes?.trim() ? `Cierre: ${shiftClosingNotes.trim()}` : '']
+      .filter(Boolean)
+      .join(' | ');
+
+    const updatedShift: CashShift = {
+      ...targetShift,
+      status: 'Cerrada',
+      closedAt: nowStr,
+      totalDifference: totalDiff,
+      notes: combinedNotes || targetShift.notes,
+    };
+
+    await cashService.saveShift(updatedShift);
+    setCashShifts((prev) => prev.map((s) => (s.id === shiftId ? updatedShift : s)));
+
+    return {
+      success: true,
+      totalDifference: totalDiff,
+      message: `Turno "${targetShift.name}" cerrado en ciego correctamente. Ya puede consultar el detalle y movimientos de cada caja.`,
+    };
+  };
+
   const reconcileCashShift = async (shiftId: string): Promise<{ success: boolean; message: string }> => {
     const targetShift = cashShifts.find((s) => s.id === shiftId);
     if (!targetShift) return { success: false, message: 'Caja de turno no encontrada.' };
@@ -3141,19 +3246,47 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     // [A07] Financial Impact:
-    // If Cash / Contado: record cash movement on active shift line
+    // If Cash / Contado: record cash movement on matching open shift line
     if (billing.paymentCondition === 'Contado' && activeShift) {
-      const activeLine = cashLines.find((l) => l.shiftId === activeShift.id && l.status === 'Abierta');
-      if (activeLine) {
-        recordCashMovement({
-          lineId: activeLine.id,
-          shiftId: activeShift.id,
-          type: 'Ticket',
-          origin: `Facturación Pedido #${target.orderNumber} - ${target.clientName}`,
-          voucherNumber: ticketNum,
-          amount: billing.finalTotal,
-          notes: `Cobro en ${billing.paymentMethod}`,
-        });
+      const openLines = cashLines.filter((l) => l.shiftId === activeShift.id && l.status === 'Abierta');
+      const findLineForBox = (boxName?: string) => {
+        if (boxName) {
+          const norm = boxName.trim().toLowerCase();
+          const exact = openLines.find((l) => l.boxType.trim().toLowerCase() === norm);
+          if (exact) return exact;
+        }
+        return openLines[0];
+      };
+
+      if (billing.splitPayments && billing.splitPayments.length > 0) {
+        for (const sp of billing.splitPayments) {
+          if (!sp.amount || sp.amount <= 0) continue;
+          const targetLine = findLineForBox(sp.paymentMethodName);
+          if (targetLine) {
+            await recordCashMovement({
+              lineId: targetLine.id,
+              shiftId: activeShift.id,
+              type: 'Ticket',
+              origin: `Facturación Pedido #${target.orderNumber} - ${target.clientName}`,
+              voucherNumber: ticketNum,
+              amount: sp.amount,
+              notes: `Cobro combinado en ${sp.paymentMethodName}`,
+            });
+          }
+        }
+      } else {
+        const targetLine = findLineForBox(billing.paymentMethod);
+        if (targetLine) {
+          await recordCashMovement({
+            lineId: targetLine.id,
+            shiftId: activeShift.id,
+            type: 'Ticket',
+            origin: `Facturación Pedido #${target.orderNumber} - ${target.clientName}`,
+            voucherNumber: ticketNum,
+            amount: billing.finalTotal,
+            notes: `Cobro en ${billing.paymentMethod}`,
+          });
+        }
       }
     }
 
@@ -4275,6 +4408,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         transferCashBetweenLines,
         closeCashLine,
         closeCashShift,
+        closeCashShiftBlind,
         reconcileCashShift,
         voidCashShift,
         addOrUpdateOperativeCashBox,

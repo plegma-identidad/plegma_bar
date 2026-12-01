@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, DollarSign, CreditCard, Receipt, Percent, ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, SelectInput, TextInput } from '../ui/Form';
-import { SaleOrder, CashShift, CashLine, Client, Employee } from '../../types';
+import { SaleOrder, CashShift, CashLine, Client, Employee, OperativeCashBox } from '../../types';
 
 interface OrderBillingModalProps {
   order: SaleOrder;
@@ -10,6 +10,7 @@ interface OrderBillingModalProps {
   employees: Employee[];
   activeCashShift?: CashShift | null;
   activeCashLines: CashLine[];
+  operativeCashBoxes?: OperativeCashBox[];
   onClose: () => void;
   onConfirmBilling: (billing: any) => { success: boolean; message: string; ticketNumber?: string };
 }
@@ -17,13 +18,20 @@ interface OrderBillingModalProps {
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0 }).format(n);
 
-const PAYMENT_METHODS = [
-  { value: 'Efectivo', label: 'Efectivo (Caja Chica)' },
-  { value: 'Mercado Pago QR', label: 'Mercado Pago QR' },
-  { value: 'Tarjeta Posnet / Débito', label: 'Tarjeta Posnet / Débito' },
-  { value: 'Tarjeta Posnet / Crédito', label: 'Tarjeta Posnet / Crédito' },
-  { value: 'Transferencia Bancaria', label: 'Transferencia Bancaria Directa' },
-];
+const isNonCashPaymentBox = (boxName: string): boolean => {
+  const norm = (boxName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  return (
+    norm.includes('cuenta corriente') ||
+    norm.includes('cta cte') ||
+    norm.includes('cta. cte') ||
+    norm.includes('cortesia') ||
+    norm.includes('invitacion')
+  );
+};
 
 export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
   order,
@@ -31,11 +39,28 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
   employees,
   activeCashShift,
   activeCashLines,
+  operativeCashBoxes = [],
   onClose,
   onConfirmBilling,
 }) => {
+  const activeCashBoxes = useMemo(
+    () =>
+      (operativeCashBoxes || [])
+        .filter((b) => b && b.active !== false && !isNonCashPaymentBox(b.name))
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    [operativeCashBoxes]
+  );
+
   const [paymentCondition, setPaymentCondition] = useState<'Contado' | 'Cuenta Corriente' | 'Consumo Empleado'>('Contado');
-  const [paymentMethod, setPaymentMethod] = useState('Efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<string>(() => activeCashBoxes[0]?.name || '');
+
+  useEffect(() => {
+    if (activeCashBoxes.length > 0 && !activeCashBoxes.some((b) => b.name === paymentMethod)) {
+      setPaymentMethod(activeCashBoxes[0].name);
+    } else if (activeCashBoxes.length === 0 && paymentMethod) {
+      setPaymentMethod('');
+    }
+  }, [activeCashBoxes, paymentMethod]);
   const [discountPercentStr, setDiscountPercentStr] = useState('0');
   const [notes, setNotes] = useState('');
   const [requester, setRequester] = useState('');
@@ -54,6 +79,11 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
     // R07: Prohibición de facturar sin caja abierta (salvo Cta Cte)
     if (!activeCashShift && paymentCondition !== 'Cuenta Corriente') {
       setError('Queda estrictamente prohibido procesar facturaciones contra una caja cerrada o sin turno activo (R07).');
+      return;
+    }
+
+    if (paymentCondition === 'Contado' && (!paymentMethod || activeCashBoxes.length === 0)) {
+      setError('Debe seleccionar una caja operativa activa en "Medio de Pago / Cuenta".');
       return;
     }
 
@@ -153,12 +183,18 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
           </FormField>
 
           {paymentCondition === 'Contado' && (
-            <FormField label="Medio de Pago" required hint="Medio de cobranza cobrado">
-              <SelectInput
-                options={PAYMENT_METHODS}
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-              />
+            <FormField label="Medio de Pago / Cuenta" required hint="Solo cajas operativas activas">
+              {activeCashBoxes.length > 0 ? (
+                <SelectInput
+                  options={activeCashBoxes.map((b) => ({ value: b.name, label: b.name }))}
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                />
+              ) : (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  No hay cajas operativas activas configuradas.
+                </div>
+              )}
             </FormField>
           )}
 

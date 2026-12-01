@@ -7,6 +7,7 @@ import {
   Printer,
   Ban,
   Eye,
+  EyeOff,
   DollarSign,
   Edit,
   SlidersHorizontal,
@@ -30,6 +31,8 @@ import { AddLineModal } from './cash/AddLineModal';
 import { WithdrawalModal } from './cash/WithdrawalModal';
 import { CloseLineModal } from './cash/CloseLineModal';
 import { LineMovementsModal } from './cash/LineMovementsModal';
+import { BlindMovementModal } from './cash/BlindMovementModal';
+import { CloseShiftBlindModal } from './cash/CloseShiftBlindModal';
 import { PrintSummaryModal } from './cash/PrintSummaryModal';
 import { ShiftHistoryModal } from './cash/ShiftHistoryModal';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
@@ -38,6 +41,19 @@ import { Settings } from 'lucide-react';
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0 }).format(n);
+
+const fmtDateTime = (raw?: string) => {
+  if (!raw) return '-';
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+  return d.toLocaleString('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 const ShiftStatusBadge: React.FC<{ status: string }> = ({ status }) => {
   const cfg: Record<string, string> = {
@@ -87,6 +103,7 @@ export function CashControlView() {
     transferCashBetweenLines,
     closeCashLine,
     closeCashShift,
+    closeCashShiftBlind,
     reconcileCashShift,
     voidCashShift,
     showToast,
@@ -100,6 +117,8 @@ export function CashControlView() {
   // Modals state
   const [isNewShiftOpen, setIsNewShiftOpen] = useState(false);
   const [isAddLineOpen, setIsAddLineOpen] = useState(false);
+  const [isBlindMovementOpen, setIsBlindMovementOpen] = useState(false);
+  const [isBlindCloseOpen, setIsBlindCloseOpen] = useState(false);
   const [withdrawalLine, setWithdrawalLine] = useState<CashLine | null>(null);
   const [closingLine, setClosingLine] = useState<CashLine | null>(null);
   const [viewingMovementsLine, setViewingMovementsLine] = useState<CashLine | null>(null);
@@ -118,12 +137,15 @@ export function CashControlView() {
     return cashLines.filter((l) => l.shiftId === activeShift.id);
   }, [cashLines, activeShift]);
 
-  // Consolidations for cards
+  const isBlindOpenShift = activeShift?.status === 'Abierta';
+
+  // Consolidations for cards (only shown after shift is closed)
   const totalInitial = activeLines.reduce((acc, l) => acc + l.initialAmount, 0);
   const totalTickets = activeLines.reduce((acc, l) => acc + l.ticketsTotal, 0);
   const totalExpenses = activeLines.reduce((acc, l) => acc + l.expensesTotal, 0);
   const totalWithdrawals = activeLines.reduce((acc, l) => acc + l.withdrawalsTotal, 0);
   const totalTheoretical = activeLines.reduce((acc, l) => acc + l.theoreticalAmount, 0);
+  const totalReal = activeLines.reduce((acc, l) => acc + (l.realAmount || 0), 0);
   const totalDifference = activeLines.reduce((acc, l) => acc + (l.difference || 0), 0);
 
   // Handlers
@@ -186,9 +208,28 @@ export function CashControlView() {
 
   const handleCloseShiftAction = async () => {
     if (!activeShift) return;
+    const openCount = activeLines.filter((l) => l.status === 'Abierta').length;
+    if (openCount > 0) {
+      setIsBlindCloseOpen(true);
+      return;
+    }
     const res = await closeCashShift(activeShift.id);
     if (res.success) {
       showToast(res.message, 'success');
+    } else {
+      showToast(res.message, 'error');
+    }
+  };
+
+  const handleConfirmBlindShiftClose = async (
+    declaredLines: { lineId: string; realAmount: number; notes?: string }[],
+    closingNotes?: string
+  ) => {
+    if (!activeShift) return;
+    const res = await closeCashShiftBlind(activeShift.id, declaredLines, closingNotes);
+    if (res.success) {
+      showToast(res.message, 'success');
+      setIsBlindCloseOpen(false);
     } else {
       showToast(res.message, 'error');
     }
@@ -387,16 +428,22 @@ export function CashControlView() {
       key: 'actions',
       header: 'Auditoría',
       align: 'center' as const,
-      render: (s: CashShift) => (
-        <Button
-          size="sm"
-          variant="outline"
-          leftIcon={<Eye className="w-3.5 h-3.5" />}
-          onClick={() => setHistoryShiftToView(s)}
-        >
-          Ver Detalle Audit
-        </Button>
-      ),
+      render: (s: CashShift) =>
+        s.status === 'Abierta' ? (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-bold border border-slate-200">
+            <EyeOff className="w-3 h-3" />
+            Oculto hasta cierre
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Eye className="w-3.5 h-3.5" />}
+            onClick={() => setHistoryShiftToView(s)}
+          >
+            Ver Detalle & Movimientos
+          </Button>
+        ),
     },
   ];
 
@@ -472,9 +519,21 @@ export function CashControlView() {
           </div>
         </div>
 
-        {/* Global Shift Actions (Actions 7, 8, 9, 10) */}
+        {/* Global Shift Actions */}
         {activeShift && (
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Botón Movimientos de Caja (siempre visible en turno abierto sin revelar saldos) */}
+            {activeShift.status === 'Abierta' && (
+              <Button
+                size="sm"
+                variant="primary"
+                leftIcon={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                onClick={() => setIsBlindMovementOpen(true)}
+              >
+                Movimientos de Caja
+              </Button>
+            )}
+
             {/* Action 2: Add Line */}
             {activeShift.status === 'Abierta' && (
               <Button
@@ -483,11 +542,11 @@ export function CashControlView() {
                 leftIcon={<Plus className="w-3.5 h-3.5" />}
                 onClick={() => setIsAddLineOpen(true)}
               >
-                Agregar Línea [2]
+                Agregar Caja
               </Button>
             )}
 
-            {/* Action 7: Close Shift */}
+            {/* Action 7: Close Shift (Blind Close) */}
             {activeShift.status === 'Abierta' && (
               <Button
                 size="sm"
@@ -495,7 +554,7 @@ export function CashControlView() {
                 leftIcon={<Lock className="w-3.5 h-3.5" />}
                 onClick={handleCloseShiftAction}
               >
-                Cerrar Turno [7]
+                Cerrar Turno
               </Button>
             )}
 
@@ -507,19 +566,21 @@ export function CashControlView() {
                 leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                 onClick={handleReconcileShiftAction}
               >
-                Conciliar Turno [8]
+                Conciliar Turno
               </Button>
             )}
 
-            {/* Action 9: Print Summary */}
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={<Printer className="w-3.5 h-3.5" />}
-              onClick={() => setIsPrintSummaryOpen(true)}
-            >
-              Imprimir Resumen [9]
-            </Button>
+            {/* Action 9: Print Summary (solo una vez cerrado/conciliado para respetar cierre en ciego) */}
+            {activeShift.status !== 'Abierta' && (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Printer className="w-3.5 h-3.5" />}
+                onClick={() => setIsPrintSummaryOpen(true)}
+              >
+                Imprimir Resumen
+              </Button>
+            )}
 
             {/* Action 10: Void Shift */}
             {activeShift.status !== 'Conciliada' && activeShift.status !== 'Anulada' && (
@@ -529,50 +590,127 @@ export function CashControlView() {
                 leftIcon={<Ban className="w-3.5 h-3.5" />}
                 onClick={handleVoidShiftAction}
               >
-                Anular [10]
+                Anular
               </Button>
             )}
           </div>
         )}
       </div>
 
-      {/* Summary KPI Cards for Active Shift */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] text-slate-400 font-bold uppercase">Monto Inicio Total</p>
-          <p className="text-base font-black text-slate-900 mt-1">{fmt(totalInitial)}</p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] text-emerald-600 font-bold uppercase">+ Tickets Facturados</p>
-          <p className="text-base font-black text-emerald-700 mt-1">+{fmt(totalTickets)}</p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] text-rose-600 font-bold uppercase">- Gastos & Consumos</p>
-          <p className="text-base font-black text-rose-700 mt-1">-{fmt(totalExpenses)}</p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] text-amber-600 font-bold uppercase">- Retiros A Cajas Maestras</p>
-          <p className="text-base font-black text-amber-700 mt-1">-{fmt(totalWithdrawals)}</p>
-        </div>
-        <div className="bg-white border border-indigo-200 bg-indigo-50/40 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] text-indigo-700 font-black uppercase">Monto Teórico Consolidado</p>
-          <p className="text-base font-black text-indigo-900 mt-1">{fmt(totalTheoretical)}</p>
-        </div>
-      </div>
+      {/* TURNO ABIERTO: MODO CIERRE EN CIEGO (OCULTA RESUMEN Y SALDOS TEÓRICOS) */}
+      {activeShift && isBlindOpenShift ? (
+        <div className="bg-white border-2 border-indigo-200 rounded-3xl p-6 shadow-sm space-y-5">
+          <div className="flex items-start gap-3.5 border-b border-slate-100 pb-4">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+              <EyeOff className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-black text-slate-900">
+                  Turno en Curso: {activeShift.name}
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black uppercase tracking-wider border border-indigo-200">
+                  Cierre en Ciego Activo
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+                Para garantizar un arqueo objetivo, el resumen de ventas y los saldos contabilizados permanecen ocultos hasta cerrar el turno. Durante el turno puede registrar retiros, gastos, ingresos o traspasos desde <strong>Movimientos de Caja</strong>.
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Apertura: <strong>{fmtDateTime(activeShift.createdAt)}</strong> &bull; Operador: <strong>{activeShift.openedByUserName}</strong>
+              </p>
+            </div>
+          </div>
 
-      {/* Observación 3: LINES TABLE IMMEDIATELY BELOW SHIFT APERTURA BURBUJAS */}
-      {activeShift && (
-        <StandardDataTable
-          data={activeLines}
-          columns={lineColumns}
-          keyExtractor={(l) => l.id}
-          title={`Líneas de Caja de Turno — ${activeShift.name}`}
-          subtitle="Detalle visual por cada medio de pago precargado y control de arqueo"
-          searchFilterKey={(l) => `${l.boxType} ${l.status}`}
-          searchPlaceholder="Buscar por medio de pago o estado..."
-          emptyMessage="No hay líneas agregadas a este turno. Utilice el botón [Agregar Línea] para iniciar."
-          emptyIcon={<CreditCard className="w-8 h-8 text-slate-300" />}
-        />
+          {/* Cajas habilitadas en el turno (solo nombres, sin montos) */}
+          <div className="space-y-2.5">
+            <p className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+              Cajas habilitadas en este turno ({activeLines.length})
+            </p>
+            {activeLines.length === 0 ? (
+              <p className="text-xs text-slate-400 italic">
+                No hay cajas cargadas en este turno. Utilice "Agregar Caja" para añadir una.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {activeLines.map((line) => (
+                  <div
+                    key={line.id}
+                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CreditCard className="w-4 h-4 text-indigo-500 shrink-0" />
+                      <span className="font-extrabold text-slate-800 text-xs truncate">
+                        {line.boxType}
+                      </span>
+                    </div>
+                    <LineStatusBadge status={line.status} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        activeShift && (
+          <>
+            {/* Summary KPI Cards (Solo visibles una vez cerrado / conciliado el turno) */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-slate-400 font-bold uppercase">Monto Inicio</p>
+                <p className="text-base font-black text-slate-900 mt-1">{fmt(totalInitial)}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-emerald-600 font-bold uppercase">+ Tickets</p>
+                <p className="text-base font-black text-emerald-700 mt-1">+{fmt(totalTickets)}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-rose-600 font-bold uppercase">- Gastos</p>
+                <p className="text-base font-black text-rose-700 mt-1">-{fmt(totalExpenses)}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-amber-600 font-bold uppercase">- Retiros</p>
+                <p className="text-base font-black text-amber-700 mt-1">-{fmt(totalWithdrawals)}</p>
+              </div>
+              <div className="bg-white border border-indigo-200 bg-indigo-50/40 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-indigo-700 font-black uppercase">Teórico Total</p>
+                <p className="text-base font-black text-indigo-900 mt-1">{fmt(totalTheoretical)}</p>
+              </div>
+              <div className="bg-white border border-slate-300 rounded-2xl p-4 shadow-sm">
+                <p className="text-[10px] text-slate-600 font-black uppercase">Real Declarado</p>
+                <p className="text-base font-black text-slate-900 mt-1">{fmt(totalReal)}</p>
+              </div>
+              <div
+                className={`border rounded-2xl p-4 shadow-sm ${
+                  totalDifference === 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : totalDifference > 0
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <p className="text-[10px] font-black uppercase">Diferencia Total</p>
+                <p className="text-base font-black font-mono mt-1">
+                  {totalDifference >= 0 ? `+${fmt(totalDifference)}` : fmt(totalDifference)}
+                </p>
+              </div>
+            </div>
+
+            {/* Tabla completa de cajas del turno cerrado con acceso a todos los movimientos */}
+            <StandardDataTable
+              data={activeLines}
+              columns={lineColumns}
+              keyExtractor={(l) => l.id}
+              onRowClick={(line) => setViewingMovementsLine(line)}
+              title={`Detalle de Cajas del Turno — ${activeShift.name}`}
+              subtitle="Haga clic en una caja o en el ícono de ojo para ver todos sus movimientos"
+              searchFilterKey={(l) => `${l.boxType} ${l.status}`}
+              searchPlaceholder="Buscar por caja o estado..."
+              emptyMessage="No hay cajas registradas en este turno."
+              emptyIcon={<CreditCard className="w-8 h-8 text-slate-300" />}
+            />
+          </>
+        )
       )}
 
       {/* Master Cash Boxes Cards Banner */}
@@ -645,6 +783,24 @@ export function CashControlView() {
         <AddLineModal
           onClose={() => setIsAddLineOpen(false)}
           onConfirm={handleAddLineConfirm}
+        />
+      )}
+
+      {isBlindMovementOpen && activeShift && (
+        <BlindMovementModal
+          shift={activeShift}
+          lines={activeLines}
+          movements={cashMovements}
+          onClose={() => setIsBlindMovementOpen(false)}
+        />
+      )}
+
+      {isBlindCloseOpen && activeShift && (
+        <CloseShiftBlindModal
+          shift={activeShift}
+          lines={activeLines}
+          onClose={() => setIsBlindCloseOpen(false)}
+          onConfirm={handleConfirmBlindShiftClose}
         />
       )}
 

@@ -10,11 +10,28 @@ interface AddLineModalProps {
 
 import { useApp } from '../../context/AppContext';
 
+const isNonCashOpeningBox = (name: string) => {
+  const norm = (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  return (
+    norm.includes('cuenta corriente') ||
+    norm.includes('cta cte') ||
+    norm.includes('cta. cte') ||
+    norm.includes('cortesia') ||
+    norm.includes('invitacion')
+  );
+};
+
 export const AddLineModal: React.FC<AddLineModalProps> = ({ onClose, onConfirm }) => {
   const { operativeCashBoxes } = useApp();
 
   const options = React.useMemo(() => {
-    const list = operativeCashBoxes.filter((b) => b.active);
+    const list = operativeCashBoxes
+      .filter((b) => b.active && !isNonCashOpeningBox(b.name))
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
     if (list.length === 0) {
       return [{ value: 'Efectivo', label: 'Efectivo (Caja Chica)' }];
     }

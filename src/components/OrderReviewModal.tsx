@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Provider, Order, OrderItem, Item } from '../types';
+import { SearchableSelect } from './ui/SearchableSelect';
 import {
   X,
   ShoppingCart,
@@ -123,6 +124,22 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
   // Calculate estimated order total
   const selectedItemsList = currentItems.filter((item) => orderItemsMap[item.id]?.active);
 
+  // Opciones disponibles para el buscador de insumos adicionales (excluyendo ya seleccionados)
+  const availableExtraItemOptions = useMemo(() => {
+    const selectedIds = new Set(selectedItemsList.map((sel) => sel.id));
+    return items
+      .filter((it) => it.active !== false && !selectedIds.has(it.id))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((it) => {
+        const meta = [it.purchaseUnit, it.category, it.code].filter(Boolean).join(' · ');
+        return {
+          value: it.id,
+          label: it.name,
+          sublabel: meta || undefined,
+        };
+      });
+  }, [items, selectedItemsList]);
+
   const estimatedTotalSum = selectedItemsList.reduce((sum, item) => {
     const entry = orderItemsMap[item.id];
     return sum + (entry ? entry.finalQty * entry.refPrice : 0);
@@ -243,27 +260,24 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
                 </span>
               </div>
 
-              {/* Selector para agregar insumos adicionales */}
-              <div className="flex items-center gap-2">
-                <select
-                  value={selectedExtraItemId}
-                  onChange={(e) => setSelectedExtraItemId(e.target.value)}
-                  className="py-1 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 max-w-xs focus:outline-none focus:ring-2 focus:ring-orange-500"
-                >
-                  <option value="">-- Agregar otro insumo al pedido --</option>
-                  {items
-                    .filter((it) => !selectedItemsList.some((sel) => sel.id === it.id))
-                    .map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({it.purchaseUnit})
-                      </option>
-                    ))}
-                </select>
+              {/* Selector con buscador integrado para agregar insumos adicionales */}
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="flex-1 sm:w-72 md:w-80">
+                  <SearchableSelect
+                    options={availableExtraItemOptions}
+                    value={selectedExtraItemId}
+                    onChange={setSelectedExtraItemId}
+                    placeholder="-- Agregar otro insumo al pedido --"
+                    searchPlaceholder="Buscar insumo por nombre, categoría o código..."
+                    autoFocusSearch={true}
+                    className="h-9 text-xs"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => handleAddExtraItem(selectedExtraItemId)}
                   disabled={!selectedExtraItemId}
-                  className="px-3 py-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 shadow-xs"
+                  className="h-9 px-3.5 bg-orange-600 hover:bg-orange-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Sumar</span>

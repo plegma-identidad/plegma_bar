@@ -90,6 +90,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     restaurantTables,
     clients,
     cashShifts,
+    operativeCashBoxes,
     combos,
     saleProducts,
     createSaleOrder,
@@ -485,6 +486,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       clientName: billingOrder.clientName,
       paymentCondition: billingData.paymentCondition,
       paymentMethod: billingData.paymentMethod,
+      splitPayments: billingData.splitPayments,
       discountPercentage: 0,
       subtotalAmount: billingOrder.totalAmount,
       finalTotal: billingData.billedAmount,
@@ -1159,6 +1161,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         <SplitBillingModal
           order={billingOrder}
           clients={clients}
+          operativeCashBoxes={operativeCashBoxes}
           onClose={() => setBillingOrder(null)}
           onConfirmBilling={handleConfirmBilling}
         />

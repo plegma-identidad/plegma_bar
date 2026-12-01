@@ -25,19 +25,41 @@ const SHIFT_OPTIONS = [
 
 import { useApp } from '../../context/AppContext';
 
+const normalizeBoxName = (name: string) =>
+  (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+const isExcludedFromOpeningAmount = (boxName: string): boolean => {
+  const norm = normalizeBoxName(boxName);
+  return (
+    norm.includes('cuenta corriente') ||
+    norm.includes('cta cte') ||
+    norm.includes('cta. cte') ||
+    norm.includes('cortesia') ||
+    norm.includes('invitacion')
+  );
+};
+
 export const NewShiftModal: React.FC<NewShiftModalProps> = ({ onClose, onConfirm }) => {
   const { operativeCashBoxes } = useApp();
 
   const activeBoxes = React.useMemo(() => {
-    const list = operativeCashBoxes.filter((b) => b.active);
-    return list.length > 0
-      ? list
-      : [
-          { id: '1', name: 'Efectivo', defaultInitialAmount: 50000, active: true },
-          { id: '2', name: 'Mercado Pago 1', defaultInitialAmount: 0, active: true },
-          { id: '3', name: 'Cuenta Corriente', defaultInitialAmount: 0, active: true },
-          { id: '4', name: 'Tarjeta Posnet', defaultInitialAmount: 0, active: true },
-        ];
+    const list = operativeCashBoxes
+      .filter((b) => b.active && !isExcludedFromOpeningAmount(b.name))
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+
+    if (operativeCashBoxes.length > 0) {
+      return list;
+    }
+
+    return [
+      { id: '1', name: 'Efectivo', defaultInitialAmount: 50000, active: true, description: '' },
+      { id: '2', name: 'Mercado Pago', defaultInitialAmount: 0, active: true, description: '' },
+      { id: '3', name: 'Tarjeta Posnet', defaultInitialAmount: 0, active: true, description: '' },
+    ];
   }, [operativeCashBoxes]);
 
   const [shift, setShift] = useState<TurnoType>('Mañana');

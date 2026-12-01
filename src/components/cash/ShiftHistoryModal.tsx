@@ -1,6 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Clock, CheckCircle2, AlertTriangle, AlertCircle, Printer, FileText, Lock, Building2 } from 'lucide-react';
+import {
+  X,
+  Clock,
+  AlertTriangle,
+  Printer,
+  ArrowUpRight,
+  ArrowDownRight,
+  FileText,
+} from 'lucide-react';
 import { Button } from '../ui/Button';
 import { CashShift, CashLine, CashMovement } from '../../types';
 
@@ -23,6 +31,16 @@ export const ShiftHistoryModal: React.FC<ShiftHistoryModalProps> = ({
   const shiftLines = lines.filter((l) => l.shiftId === shift.id);
   const lineIds = shiftLines.map((l) => l.id);
   const shiftMovements = movements.filter((m) => lineIds.includes(m.lineId));
+
+  // Filtro interactivo de movimientos por caja
+  const [selectedLineFilter, setSelectedLineFilter] = useState<string>('ALL');
+
+  const filteredMovements =
+    selectedLineFilter === 'ALL'
+      ? shiftMovements
+      : shiftMovements.filter((m) => m.lineId === selectedLineFilter);
+
+  const lineNameById = new Map(shiftLines.map((l) => [l.id, l.boxType]));
 
   const totalInitial = shiftLines.reduce((acc, l) => acc + l.initialAmount, 0);
   const totalTickets = shiftLines.reduce((acc, l) => acc + l.ticketsTotal, 0);
@@ -161,8 +179,17 @@ export const ShiftHistoryModal: React.FC<ShiftHistoryModalProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    shiftLines.map((l) => (
-                      <tr key={l.id} className="hover:bg-slate-50">
+                    shiftLines.map((l) => {
+                      const isRowActive = selectedLineFilter === l.id;
+                      return (
+                      <tr
+                        key={l.id}
+                        onClick={() => setSelectedLineFilter(isRowActive ? 'ALL' : l.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isRowActive ? 'bg-indigo-50/70' : 'hover:bg-slate-50'
+                        }`}
+                        title="Clic para filtrar los movimientos de esta caja"
+                      >
                         <td className="p-3 font-extrabold text-slate-900">{l.boxType}</td>
                         <td className="p-3 text-right font-mono">{fmt(l.initialAmount)}</td>
                         <td className="p-3 text-right font-mono font-bold text-emerald-600">+{fmt(l.ticketsTotal)}</td>
@@ -195,7 +222,7 @@ export const ShiftHistoryModal: React.FC<ShiftHistoryModalProps> = ({
                           </span>
                         </td>
                       </tr>
-                    ))
+                    );})
                   )}
                 </tbody>
               </table>
@@ -207,20 +234,137 @@ export const ShiftHistoryModal: React.FC<ShiftHistoryModalProps> = ({
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-2">
               <h5 className="font-bold text-amber-900 text-xs flex items-center gap-1.5 uppercase">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
-                Justificaciones de Diferencia de Caja Registradas
+                Observaciones de Cierre Registradas
               </h5>
               <div className="space-y-1.5 text-xs text-amber-800 font-medium">
                 {shiftLines
                   .filter((l) => l.differenceNotes)
                   .map((l) => (
                     <p key={l.id} className="bg-white/80 p-2.5 rounded-xl border border-amber-200">
-                      <strong>Línea {l.boxType}:</strong> "{l.differenceNotes}" (Diferencia:{' '}
+                      <strong>Caja {l.boxType}:</strong> "{l.differenceNotes}" (Diferencia:{' '}
                       {l.difference !== undefined && l.difference >= 0 ? `+${fmt(l.difference)}` : fmt(l.difference || 0)})
                     </p>
                   ))}
               </div>
             </div>
           )}
+
+          {/* Detalle completo de movimientos por caja */}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-indigo-600" />
+                Movimientos del Turno ({filteredMovements.length})
+              </h4>
+
+              <div className="flex items-center gap-1.5 flex-wrap print:hidden">
+                <button
+                  type="button"
+                  onClick={() => setSelectedLineFilter('ALL')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    selectedLineFilter === 'ALL'
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  Todas ({shiftMovements.length})
+                </button>
+                {shiftLines.map((l) => {
+                  const cnt = shiftMovements.filter((m) => m.lineId === l.id).length;
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => setSelectedLineFilter(l.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        selectedLineFilter === l.id
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {l.boxType} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                    <th className="p-3">Fecha y Hora</th>
+                    <th className="p-3">Caja</th>
+                    <th className="p-3">Tipo / Categoría</th>
+                    <th className="p-3">Origen / Referencia</th>
+                    <th className="p-3">Usuario</th>
+                    <th className="p-3 text-right">Importe</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {filteredMovements.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-400">
+                        No hay movimientos registrados para esta selección.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredMovements.map((m) => {
+                      const isPos = m.amount >= 0;
+                      return (
+                        <tr key={m.id} className="hover:bg-slate-50">
+                          <td className="p-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                            {m.dateTime}
+                          </td>
+                          <td className="p-3 font-bold text-slate-900 whitespace-nowrap">
+                            {lineNameById.get(m.lineId) || 'Caja'}
+                          </td>
+                          <td className="p-3">
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                isPos
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {isPos ? (
+                                <ArrowUpRight className="w-3 h-3" />
+                              ) : (
+                                <ArrowDownRight className="w-3 h-3" />
+                              )}
+                              {m.type}
+                            </span>
+                            {m.category && (
+                              <span className="block text-[10px] text-slate-500 mt-0.5">{m.category}</span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <p className="font-semibold text-slate-800">{m.origin}</p>
+                            {m.voucherNumber && (
+                              <span className="text-[10px] text-slate-400 font-mono block">
+                                N° {m.voucherNumber}
+                              </span>
+                            )}
+                            {m.notes && (
+                              <span className="text-[10px] text-slate-500 italic block">{m.notes}</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-slate-600">{m.userName}</td>
+                          <td
+                            className={`p-3 text-right font-mono font-black whitespace-nowrap ${
+                              isPos ? 'text-emerald-600' : 'text-rose-600'
+                            }`}
+                          >
+                            {isPos ? `+${fmt(m.amount)}` : fmt(m.amount)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}
