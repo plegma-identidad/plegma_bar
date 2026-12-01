@@ -475,6 +475,11 @@ CREATE TABLE IF NOT EXISTS public.sale_orders (
     t2_comanda_at TIMESTAMPTZ,
     t3_kitchen_output_at TIMESTAMPTZ,
     t4_delivered_at TIMESTAMPTZ,
+    kitchen_status TEXT DEFAULT 'Pendiente',
+    t_kitchen_start TIMESTAMPTZ,
+    t_kitchen_end TIMESTAMPTZ,
+    kitchen_user_id UUID REFERENCES public.app_users(id) ON DELETE SET NULL,
+    kitchen_user_name TEXT,
     billing_details JSONB,
     delivery_address TEXT
 );
@@ -504,6 +509,8 @@ CREATE TABLE IF NOT EXISTS public.current_account_movements (
     total NUMERIC NOT NULL,
     ticket_detail TEXT,
     ticket_number TEXT,
+    requester TEXT, -- Solicitante del pedido/consumo en Cuenta Corriente
+    picked_up_by TEXT, -- Persona que retira el pedido/consumo en Cuenta Corriente
     line_state TEXT DEFAULT 'Pendiente' -- 'Pendiente' | 'Seleccionada' | 'Pagada'
 );
 
@@ -519,6 +526,8 @@ CREATE TABLE IF NOT EXISTS public.receipts (
     movement_ids UUID[],
     payment_method TEXT,
     cash_register TEXT,
+    applied_to_payroll BOOLEAN DEFAULT false,
+    billed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -813,6 +822,11 @@ CREATE TABLE IF NOT EXISTS public.sale_orders (
     t2_comanda_at TIMESTAMPTZ,
     t3_kitchen_output_at TIMESTAMPTZ,
     t4_delivered_at TIMESTAMPTZ,
+    kitchen_status TEXT DEFAULT 'Pendiente',
+    t_kitchen_start TIMESTAMPTZ,
+    t_kitchen_end TIMESTAMPTZ,
+    kitchen_user_id UUID REFERENCES public.app_users(id) ON DELETE SET NULL,
+    kitchen_user_name TEXT,
     billing_details JSONB,
     delivery_address TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
@@ -1085,6 +1099,15 @@ CREATE POLICY "Permitir acceso publico product_options"
 
 ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS delivery_address TEXT;
 ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS kitchen_status TEXT DEFAULT 'Pendiente';
+ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS t_kitchen_start TIMESTAMPTZ;
+ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS t_kitchen_end TIMESTAMPTZ;
+ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS kitchen_user_id UUID;
+ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS kitchen_user_name TEXT;
+ALTER TABLE IF EXISTS public.current_account_movements ADD COLUMN IF NOT EXISTS requester TEXT;
+ALTER TABLE IF EXISTS public.current_account_movements ADD COLUMN IF NOT EXISTS picked_up_by TEXT;
+ALTER TABLE IF EXISTS public.receipts ADD COLUMN IF NOT EXISTS applied_to_payroll BOOLEAN DEFAULT false;
+ALTER TABLE IF EXISTS public.receipts ADD COLUMN IF NOT EXISTS billed_at TIMESTAMPTZ;
 ALTER TABLE IF EXISTS public.production_products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
 ALTER TABLE IF EXISTS public.sale_products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
 ALTER TABLE IF EXISTS public.product_options ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT true;
@@ -1262,6 +1285,71 @@ CREATE TRIGGER trg_sync_production_changes
 AFTER UPDATE ON public.production_products
 FOR EACH ROW
 EXECUTE FUNCTION public.fn_sync_production_changes_to_recipes();
+
+
+-- ====================================================================
+-- FASE 17: MONITOR DE COCINA (KDS - KITCHEN DISPLAY SYSTEM)
+-- ====================================================================
+
+-- 17.1 Lotes de Preparación en Cocina (soporta envíos iniciales y agregados)
+CREATE TABLE IF NOT EXISTS public.kitchen_batches (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID REFERENCES public.sale_orders(id) ON DELETE CASCADE,
+    order_number INTEGER NOT NULL,
+    batch_number INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'Pendiente', -- 'Pendiente' | 'En preparación' | 'Listo'
+    sale_type_name TEXT NOT NULL DEFAULT 'Salón',
+    table_name TEXT,
+    client_name TEXT DEFAULT 'Consumidor Final',
+    general_notes TEXT,
+    delivery_address TEXT,
+    wait_minutes INTEGER,
+    prep_minutes INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at TIMESTAMPTZ,
+    started_by_user_id UUID,
+    started_by_user_name TEXT,
+    finished_at TIMESTAMPTZ,
+    finished_by_user_id UUID,
+    finished_by_user_name TEXT
+);
+
+-- 17.2 Ítems de Fabricación por Lote de Cocina
+CREATE TABLE IF NOT EXISTS public.kitchen_batch_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    batch_id UUID NOT NULL REFERENCES public.kitchen_batches(id) ON DELETE CASCADE,
+    sale_order_item_id TEXT,
+    product_id TEXT,
+    product_name TEXT NOT NULL,
+    category TEXT DEFAULT 'Cocina',
+    quantity NUMERIC(10, 2) NOT NULL DEFAULT 1,
+    selected_options JSONB DEFAULT '[]'::jsonb,
+    line_comment TEXT,
+    item_status TEXT NOT NULL DEFAULT 'Activo', -- 'Activo' | 'Cancelado'
+    alert_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_kitchen_batches_status ON public.kitchen_batches(status);
+CREATE INDEX IF NOT EXISTS idx_kitchen_batches_order ON public.kitchen_batches(order_id);
+CREATE INDEX IF NOT EXISTS idx_kitchen_batches_created_at ON public.kitchen_batches(created_at);
+CREATE INDEX IF NOT EXISTS idx_kitchen_batch_items_batch ON public.kitchen_batch_items(batch_id);
+
+ALTER TABLE public.kitchen_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.kitchen_batch_items ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Permitir acceso publico kitchen_batches" ON public.kitchen_batches;
+CREATE POLICY "Permitir acceso publico kitchen_batches"
+    ON public.kitchen_batches FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Permitir acceso publico kitchen_batch_items" ON public.kitchen_batch_items;
+CREATE POLICY "Permitir acceso publico kitchen_batch_items"
+    ON public.kitchen_batch_items FOR ALL USING (true) WITH CHECK (true);
+
+-- Comentarios descriptivos para Cuenta Corriente
+COMMENT ON COLUMN public.current_account_movements.requester IS 'Persona que solicita el pedido/consumo imputado a Cuenta Corriente';
+COMMENT ON COLUMN public.current_account_movements.picked_up_by IS 'Persona que retira o recibe el pedido/consumo imputado a Cuenta Corriente';
+
 
 
 

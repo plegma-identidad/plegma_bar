@@ -489,6 +489,8 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       subtotalAmount: billingOrder.totalAmount,
       finalTotal: billingData.billedAmount,
       notes: billingData.notes,
+      requester: billingData.requester,
+      pickedUpBy: billingData.pickedUpBy,
     });
 
     if (res.success) {

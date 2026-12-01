@@ -579,8 +579,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setCashShifts(fetchedShifts);
         setCashLines(fetchedLines);
         setCashMovements(fetchedMovements);
-        setCcMovements(fetchedCcMovements);
-        setCcReceipts(fetchedReceipts);
+        setCcMovementsState(fetchedCcMovements);
+        setCcReceiptsState(fetchedReceipts);
         setEmployeeConsumptions(fetchedEmployeeConsumptions);
         setAuditLogs(fetchedAuditLogs);
         setSaleProducts(fetchedSaleProducts);
@@ -1186,18 +1186,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     try {
       const prevMap = new Map<string, CurrentAccountMovement>(prev.map((m) => [m.id, m]));
+      let changed = false;
+
       for (const item of next) {
-        if (!prevMap.has(item.id) || item.id.startsWith('mov-')) {
+        const isTempId = item.id.startsWith('mov-');
+        if (!prevMap.has(item.id)) {
+          // Solo insertar movimientos verdaderamente nuevos
           await currentAccountService.addMovement(item);
-        } else {
+          changed = true;
+        } else if (!isTempId) {
           const old = prevMap.get(item.id)!;
           if (old.lineState !== item.lineState) {
             await currentAccountService.updateMovementState(item.id, item.lineState);
+            changed = true;
           }
         }
       }
-      const fresh = await currentAccountService.getMovements();
-      if (fresh.length > 0) setCcMovementsState(fresh);
+
+      if (changed) {
+        const fresh = await currentAccountService.getMovements();
+        setCcMovementsState(fresh);
+      }
     } catch (e) {
       console.error('Error al sincronizar movimientos de CC con Supabase:', e);
     }
@@ -1210,18 +1219,42 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     try {
       const prevMap = new Map<string, Receipt>(prev.map((r) => [r.id, r]));
+      const nextIds = new Set(next.map((r) => r.id));
+      let changed = false;
+
+      // Eliminar recibos quitados del estado
+      for (const oldRec of prev) {
+        if (!nextIds.has(oldRec.id)) {
+          await currentAccountService.deleteReceipt(oldRec.id);
+          changed = true;
+        }
+      }
+
+      // Insertar nuevos o actualizar modificados
       for (const item of next) {
-        if (!prevMap.has(item.id) || item.id.startsWith('rec-') || item.id.startsWith('rc-')) {
+        if (!prevMap.has(item.id)) {
           await currentAccountService.saveReceipt(item);
+          changed = true;
         } else {
           const old = prevMap.get(item.id)!;
-          if (old.status !== item.status || old.billedAt !== item.billedAt) {
+          const movementsChanged =
+            JSON.stringify(old.movementIds || []) !== JSON.stringify(item.movementIds || []);
+          if (
+            old.status !== item.status ||
+            old.billedAt !== item.billedAt ||
+            old.totalAmount !== item.totalAmount ||
+            movementsChanged
+          ) {
             await currentAccountService.saveReceipt(item);
+            changed = true;
           }
         }
       }
-      const fresh = await currentAccountService.getReceipts();
-      if (fresh.length > 0) setCcReceiptsState(fresh);
+
+      if (changed) {
+        const fresh = await currentAccountService.getReceipts();
+        setCcReceiptsState(fresh);
+      }
     } catch (e) {
       console.error('Error al sincronizar recibos con Supabase:', e);
     }
@@ -3136,6 +3169,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         total: billing.finalTotal,
         ticketDetail: `Pedido #${target.orderNumber}${itemDetails ? ' - ' + itemDetails : ''}`,
         ticketNumber: ticketNum,
+        requester: billing.requester?.trim() || undefined,
+        pickedUpBy: billing.pickedUpBy?.trim() || undefined,
         lineState: 'Pendiente',
       };
       setCcMovements((prev) => [ccMovement, ...prev]);

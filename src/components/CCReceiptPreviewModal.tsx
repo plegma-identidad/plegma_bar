@@ -175,7 +175,24 @@ export const CCReceiptPreviewModal: React.FC<CCReceiptPreviewModalProps> = ({
                       <tr key={mov.id} className="hover:bg-slate-50">
                         <td className="p-2.5 font-medium whitespace-nowrap">{mov.dateTime}</td>
                         <td className="p-2.5 font-mono font-bold text-indigo-700">{mov.ticketNumber || mov.id}</td>
-                        <td className="p-2.5 text-slate-600">{mov.ticketDetail || 'Consumo registrado'}</td>
+                        <td className="p-2.5 text-slate-600">
+                          <div>{mov.ticketDetail || 'Consumo registrado'}</div>
+                          {(mov.requester || mov.pickedUpBy) && (
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              {mov.requester && (
+                                <span>
+                                  <strong>Solicitante:</strong> {mov.requester}
+                                </span>
+                              )}
+                              {mov.requester && mov.pickedUpBy && <span className="mx-1.5">&bull;</span>}
+                              {mov.pickedUpBy && (
+                                <span>
+                                  <strong>Quién retira:</strong> {mov.pickedUpBy}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
                         <td className="p-2.5 text-right font-mono font-bold text-slate-900">{fmt(mov.total)}</td>
                       </tr>
                     ))

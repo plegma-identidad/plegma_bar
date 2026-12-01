@@ -235,6 +235,8 @@ export interface CurrentAccountMovement {
   total: number;
   ticketDetail?: string;
   ticketNumber?: string;
+  requester?: string;
+  pickedUpBy?: string;
   lineState: LineState;
 }
 
@@ -966,6 +968,8 @@ export interface OrderBillingInfo {
   subtotalAmount: number;
   finalTotal: number;
   notes?: string;
+  requester?: string;            // Solicitante (Cuenta Corriente)
+  pickedUpBy?: string;           // Quién retira (Cuenta Corriente)
   billedAt: string;
   ticketNumber: string;          // ej: TKT-00101
 }

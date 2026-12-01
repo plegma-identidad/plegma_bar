@@ -38,6 +38,8 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState('Efectivo');
   const [discountPercentStr, setDiscountPercentStr] = useState('0');
   const [notes, setNotes] = useState('');
+  const [requester, setRequester] = useState('');
+  const [pickedUpBy, setPickedUpBy] = useState('');
   const [error, setError] = useState('');
 
   const selectedClient = clients.find((c) => c.id === order.clientId);
@@ -83,6 +85,8 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
       subtotalAmount: subtotal,
       finalTotal,
       notes: notes.trim() || undefined,
+      requester: paymentCondition === 'Cuenta Corriente' ? requester.trim() || undefined : undefined,
+      pickedUpBy: paymentCondition === 'Cuenta Corriente' ? pickedUpBy.trim() || undefined : undefined,
     };
 
     const res = onConfirmBilling(payload);
@@ -156,6 +160,28 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
                 onChange={(e) => setPaymentMethod(e.target.value)}
               />
             </FormField>
+          )}
+
+          {paymentCondition === 'Cuenta Corriente' && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Solicitante">
+                <TextInput
+                  placeholder="Nombre de quien solicita..."
+                  value={requester}
+                  onChange={(e) => setRequester(e.target.value)}
+                  className="bg-white"
+                />
+              </FormField>
+
+              <FormField label="Quién retira">
+                <TextInput
+                  placeholder="Nombre de quien retira..."
+                  value={pickedUpBy}
+                  onChange={(e) => setPickedUpBy(e.target.value)}
+                  className="bg-white"
+                />
+              </FormField>
+            </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
   Users,
@@ -16,6 +16,8 @@ import {
   Eye,
   HelpCircle,
   Printer,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { StandardDataTable } from './ui/DataTable';
@@ -95,6 +97,123 @@ const SummaryCard: React.FC<{
   </div>
 );
 
+const PaginationControls: React.FC<{
+  currentPage: number;
+  totalPages: number;
+  pageSize: number;
+  totalItems: number;
+  startIndex: number;
+  endIndex: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  extraRight?: React.ReactNode;
+}> = ({
+  currentPage,
+  totalPages,
+  pageSize,
+  totalItems,
+  startIndex,
+  endIndex,
+  onPageChange,
+  onPageSizeChange,
+  extraRight,
+}) => {
+  const getVisiblePages = () => {
+    const pages: (number | '...')[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (currentPage > 3) pages.push('...');
+      const start = Math.max(2, currentPage - 1);
+      const end = Math.min(totalPages - 1, currentPage + 1);
+      for (let i = start; i <= end; i++) pages.push(i);
+      if (currentPage < totalPages - 2) pages.push('...');
+      pages.push(totalPages);
+    }
+    return pages;
+  };
+
+  return (
+    <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span>
+          {totalItems > 0 ? (
+            <>
+              Mostrando <strong>{startIndex + 1}–{endIndex}</strong> de <strong>{totalItems}</strong> registros
+            </>
+          ) : (
+            <>
+              Mostrando <strong>0</strong> registros
+            </>
+          )}
+        </span>
+        {extraRight}
+      </div>
+
+      <div className="flex items-center gap-3 flex-wrap justify-end">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] text-slate-500">Por página:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {[10, 20, 50].map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(currentPage - 1)}
+            className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            title="Página anterior"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          {getVisiblePages().map((page, idx) =>
+            page === '...' ? (
+              <span key={`dots-${idx}`} className="px-1.5 text-slate-400">
+                …
+              </span>
+            ) : (
+              <button
+                key={page}
+                type="button"
+                onClick={() => onPageChange(page)}
+                className={`min-w-[28px] h-7 px-2 rounded-lg text-[11px] font-bold border transition ${
+                  page === currentPage
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {page}
+              </button>
+            )
+          )}
+
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(currentPage + 1)}
+            className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            title="Página siguiente"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // -----------------------------------------------
 // VISTA DETALLE DEL CLIENTE
 // -----------------------------------------------
@@ -120,6 +239,12 @@ function ClientDetailView({
   const [selectedMovIds, setSelectedMovIds] = useState<string[]>([]);
   const [selectedRecIds, setSelectedRecIds] = useState<string[]>([]);
 
+  // Paginación de Consumos y Recibos
+  const [movPage, setMovPage] = useState(1);
+  const [movPageSize, setMovPageSize] = useState(10);
+  const [recPage, setRecPage] = useState(1);
+  const [recPageSize, setRecPageSize] = useState(10);
+
   // Modals state
   const [billingReceipt, setBillingReceipt] = useState<ReceiptType | null>(null);
   const [editingReceipt, setEditingReceipt] = useState<ReceiptType | null>(null);
@@ -133,6 +258,30 @@ function ClientDetailView({
   const clientReceipts = useMemo(
     () => receipts.filter((r) => r.clientId === client.id),
     [receipts, client.id]
+  );
+
+  // Resetear páginas al cambiar de cliente o tamaño de página
+  useEffect(() => {
+    setMovPage(1);
+    setRecPage(1);
+  }, [client.id]);
+
+  const movTotalPages = Math.max(1, Math.ceil(clientMovements.length / movPageSize));
+  const safeMovPage = Math.min(movPage, movTotalPages);
+  const movStartIdx = (safeMovPage - 1) * movPageSize;
+  const movEndIdx = Math.min(movStartIdx + movPageSize, clientMovements.length);
+  const paginatedMovements = useMemo(
+    () => clientMovements.slice(movStartIdx, movEndIdx),
+    [clientMovements, movStartIdx, movEndIdx]
+  );
+
+  const recTotalPages = Math.max(1, Math.ceil(clientReceipts.length / recPageSize));
+  const safeRecPage = Math.min(recPage, recTotalPages);
+  const recStartIdx = (safeRecPage - 1) * recPageSize;
+  const recEndIdx = Math.min(recStartIdx + recPageSize, clientReceipts.length);
+  const paginatedReceipts = useMemo(
+    () => clientReceipts.slice(recStartIdx, recEndIdx),
+    [clientReceipts, recStartIdx, recEndIdx]
   );
 
   // DEBT RULE: Debt is calculated strictly by movements whose lineState !== 'Pagada'
@@ -430,14 +579,16 @@ function ClientDetailView({
                     <th className="py-3 px-4 text-left">N° Ticket</th>
                     <th className="py-3 px-4 text-right">Monto Total</th>
                     <th className="py-3 px-4 text-left">Detalle de Ticket</th>
+                    <th className="py-3 px-4 text-left">Solicitante</th>
+                    <th className="py-3 px-4 text-left">Quién retira</th>
                     <th className="py-3 px-4 text-center">Estado</th>
                     <th className="py-3 px-4 text-center w-12">Ver</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {clientMovements.length === 0 ? (
+                  {paginatedMovements.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={9} className="py-12 text-center text-slate-400">
                         <div className="flex flex-col items-center gap-2">
                           <FileText className="w-8 h-8 text-slate-300" />
                           <p className="font-semibold text-slate-600">No hay consumos registrados</p>
@@ -445,7 +596,7 @@ function ClientDetailView({
                       </td>
                     </tr>
                   ) : (
-                    clientMovements.map((mov) => {
+                    paginatedMovements.map((mov) => {
                       const selectable = isMovSelectable(mov);
                       const isSelected = selectedMovIds.includes(mov.id);
                       const state = getMovState(mov);
@@ -479,8 +630,14 @@ function ClientDetailView({
                           <td className="py-3.5 px-4 text-right font-bold text-slate-900">
                             {fmt(mov.total)}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate">
+                          <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate" title={mov.ticketDetail || ''}>
                             {mov.ticketDetail || '-'}
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-700 font-medium whitespace-nowrap">
+                            {mov.requester || <span className="text-slate-400">-</span>}
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-700 font-medium whitespace-nowrap">
+                            {mov.pickedUpBy || <span className="text-slate-400">-</span>}
                           </td>
                           <td className="py-3.5 px-4 text-center">
                             <StateBadge state={state} />
@@ -502,15 +659,25 @@ function ClientDetailView({
                 </tbody>
               </table>
             </div>
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex justify-between">
-              <span>
-                Mostrando <strong>{clientMovements.length}</strong> registros
-              </span>
-              <span className="font-medium">
-                Total pendiente:{' '}
-                <strong className="text-rose-600">{fmt(totalDebt)}</strong>
-              </span>
-            </div>
+            <PaginationControls
+              currentPage={safeMovPage}
+              totalPages={movTotalPages}
+              pageSize={movPageSize}
+              totalItems={clientMovements.length}
+              startIndex={movStartIdx}
+              endIndex={movEndIdx}
+              onPageChange={setMovPage}
+              onPageSizeChange={(size) => {
+                setMovPageSize(size);
+                setMovPage(1);
+              }}
+              extraRight={
+                <span className="font-medium text-slate-600">
+                  &bull; Total pendiente:{' '}
+                  <strong className="text-rose-600">{fmt(totalDebt)}</strong>
+                </span>
+              }
+            />
           </div>
         </div>
       )}
@@ -593,9 +760,9 @@ function ClientDetailView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {clientReceipts.length === 0 ? (
+                  {paginatedReceipts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
                         <div className="flex flex-col items-center gap-2">
                           <Receipt className="w-8 h-8 text-slate-300" />
                           <p className="font-semibold text-slate-600">No hay recibos generados</p>
@@ -603,7 +770,7 @@ function ClientDetailView({
                       </td>
                     </tr>
                   ) : (
-                    clientReceipts.map((rec) => {
+                    paginatedReceipts.map((rec) => {
                       const selectable = rec.status === 'Pendiente';
                       const isSelected = selectedRecIds.includes(rec.id);
                       return (
@@ -656,11 +823,19 @@ function ClientDetailView({
                 </tbody>
               </table>
             </div>
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500">
-              <span>
-                Mostrando <strong>{clientReceipts.length}</strong> registros
-              </span>
-            </div>
+            <PaginationControls
+              currentPage={safeRecPage}
+              totalPages={recTotalPages}
+              pageSize={recPageSize}
+              totalItems={clientReceipts.length}
+              startIndex={recStartIdx}
+              endIndex={recEndIdx}
+              onPageChange={setRecPage}
+              onPageSizeChange={(size) => {
+                setRecPageSize(size);
+                setRecPage(1);
+              }}
+            />
           </div>
         </div>
       )}
@@ -923,6 +1098,7 @@ export function CurrentAccountView() {
         searchFilterKey={(c) => `${c.name} ${c.code} ${c.phone}`}
         searchPlaceholder="Buscar cliente..."
         emptyMessage="No hay clientes con cuenta corriente habilitada."
+        pageSize={10}
       />
 
       {isHelpOpen && (

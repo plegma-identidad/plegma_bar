@@ -28,6 +28,8 @@ export const currentAccountService = {
         total: row.total || 0,
         ticketDetail: row.ticket_detail || undefined,
         ticketNumber: row.ticket_number || undefined,
+        requester: row.requester || undefined,
+        pickedUpBy: row.picked_up_by || undefined,
         lineState: row.line_state || 'Pendiente',
       }));
     } catch (err) {
@@ -50,6 +52,8 @@ export const currentAccountService = {
         total: mov.total || 0,
         ticket_detail: mov.ticketDetail || null,
         ticket_number: mov.ticketNumber || null,
+        requester: mov.requester || null,
+        picked_up_by: mov.pickedUpBy || null,
         line_state: mov.lineState || 'Pendiente',
       };
 
@@ -189,6 +193,22 @@ export const currentAccountService = {
     } catch (err) {
       console.error('Exception al guardar recibo:', err);
       return null;
+    }
+  },
+
+  async deleteReceipt(id: string): Promise<boolean> {
+    try {
+      const isValidUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (!isValidUuid) return true;
+      const { error } = await supabase.from('receipts').delete().eq('id', id);
+      if (error) {
+        console.error('Error al eliminar recibo en Supabase:', error);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error('Exception al eliminar recibo:', err);
+      return false;
     }
   },
 

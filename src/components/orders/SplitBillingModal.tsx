@@ -15,6 +15,8 @@ interface SplitBillingModalProps {
     billedItems?: SaleOrderItem[];
     billedAmount: number;
     notes?: string;
+    requester?: string;
+    pickedUpBy?: string;
   }) => void;
 }
 
@@ -69,7 +71,14 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
   ]);
 
   const [notes, setNotes] = useState('');
+  const [requester, setRequester] = useState('');
+  const [pickedUpBy, setPickedUpBy] = useState('');
   const [error, setError] = useState('');
+
+  const isCurrentAccountPayment =
+    paymentCondition === 'Cuenta Corriente' ||
+    (billingMode === 'multiples_medios' &&
+      splitLines.some((l) => l.paymentMethodId === 'cuenta_corriente' && l.amount > 0));
 
   // Calculate totals based on mode
   const calculatedTotal = React.useMemo(() => {
@@ -152,6 +161,8 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
       billedItems: billingMode === 'parcial_productos' ? order.items.filter((i) => selectedItemIds.includes(i.id)) : order.items,
       billedAmount: calculatedTotal,
       notes,
+      requester: isCurrentAccountPayment ? requester.trim() || undefined : undefined,
+      pickedUpBy: isCurrentAccountPayment ? pickedUpBy.trim() || undefined : undefined,
     });
   };
 
@@ -252,13 +263,35 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({ order, cli
             )}
           </div>
 
-          {paymentCondition === 'Cuenta Corriente' && (
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between">
-              <div className="flex items-center space-x-2">
-                <CreditCard className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Cobro imputado a la Cuenta Corriente de: <strong>{order.clientName || 'Consumidor Final'}</strong></span>
+          {isCurrentAccountPayment && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+              <div className="text-amber-900 text-xs font-bold flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2">
+                  <CreditCard className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Cobro imputado a la Cuenta Corriente de: <strong>{order.clientName || 'Consumidor Final'}</strong></span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-900 font-black shrink-0">Cobro Diferido</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-900 font-black shrink-0">Cobro Diferido</span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <FormField label="Solicitante">
+                  <TextInput
+                    value={requester}
+                    onChange={(e) => setRequester(e.target.value)}
+                    placeholder="Nombre de quien solicita..."
+                    className="bg-white"
+                  />
+                </FormField>
+
+                <FormField label="Quién retira">
+                  <TextInput
+                    value={pickedUpBy}
+                    onChange={(e) => setPickedUpBy(e.target.value)}
+                    placeholder="Nombre de quien retira..."
+                    className="bg-white"
+                  />
+                </FormField>
+              </div>
             </div>
           )}
 

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Search, ChevronDown, ChevronUp, Database } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Search, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Database } from 'lucide-react';
 
 export interface Column<T> {
   key: string;
@@ -22,6 +22,8 @@ export interface DataTableProps<T> {
   emptyMessage?: string;
   emptyIcon?: React.ReactNode;
   onRowClick?: (item: T) => void;
+  pageSize?: number;
+  pageSizeOptions?: number[];
 }
 
 export function StandardDataTable<T>({
@@ -36,10 +38,20 @@ export function StandardDataTable<T>({
   emptyMessage = 'No existen registros para mostrar.',
   emptyIcon,
   onRowClick,
+  pageSize,
+  pageSizeOptions = [10, 20, 50],
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState<number>(pageSize || 10);
+
+  const isPaginated = typeof pageSize === 'number' && pageSize > 0;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, sortKey, sortOrder, itemsPerPage, data.length]);
 
   const safeData = Array.isArray(data) ? data : [];
 
@@ -67,6 +79,12 @@ export function StandardDataTable<T>({
     if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
     return 0;
   });
+
+  const totalPages = isPaginated ? Math.max(1, Math.ceil(sortedData.length / itemsPerPage)) : 1;
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = isPaginated ? (safePage - 1) * itemsPerPage : 0;
+  const endIndex = isPaginated ? Math.min(startIndex + itemsPerPage, sortedData.length) : sortedData.length;
+  const displayedData = isPaginated ? sortedData.slice(startIndex, endIndex) : sortedData;
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -130,8 +148,8 @@ export function StandardDataTable<T>({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-            {sortedData.length > 0 ? (
-              sortedData.map((item, idx) => (
+            {displayedData.length > 0 ? (
+              displayedData.map((item, idx) => (
                 <tr
                   key={keyExtractor ? (keyExtractor(item) || String(idx)) : ((item as any)?.id || String(idx))}
                   onClick={() => onRowClick && item && onRowClick(item)}
@@ -164,8 +182,62 @@ export function StandardDataTable<T>({
       </div>
 
       {/* Table Footer */}
-      <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-        <span>Mostrando <strong>{sortedData.length}</strong> de <strong>{data.length}</strong> registros</span>
+      <div className="p-3 px-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+        <div>
+          {isPaginated && sortedData.length > 0 ? (
+            <span>
+              Mostrando <strong>{startIndex + 1}–{endIndex}</strong> de <strong>{sortedData.length}</strong> registros
+              {sortedData.length !== data.length && <> (filtrados de {data.length})</>}
+            </span>
+          ) : (
+            <span>
+              Mostrando <strong>{sortedData.length}</strong> de <strong>{data.length}</strong> registros
+            </span>
+          )}
+        </div>
+
+        {isPaginated && (
+          <div className="flex items-center gap-3 flex-wrap justify-end">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">Filas:</span>
+              <select
+                value={itemsPerPage}
+                onChange={(e) => setItemsPerPage(Number(e.target.value))}
+                className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+              >
+                {pageSizeOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                title="Página anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                Página {safePage} de {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                title="Página siguiente"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
