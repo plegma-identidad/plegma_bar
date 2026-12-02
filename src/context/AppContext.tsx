@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { useAuth } from './AuthContext';
 import {
   Provider,
   Item,
@@ -11,6 +12,7 @@ import {
   AuditLog,
   ProcessState,
   UserRole,
+  AppModuleKey,
   DayOfWeek,
   UserPermissions,
   AppUser,
@@ -162,6 +164,8 @@ interface AppContextType {
   activeUserId: string;
   setActiveUserId: (id: string) => void;
   rolePermissions: Record<UserRole, UserPermissions>;
+  activeModuleKey: AppModuleKey | null;
+  setActiveModuleKey: (moduleKey: AppModuleKey | null) => void;
   hasPermission: (permission: keyof UserPermissions) => boolean;
   updateRolePermissions: (role: UserRole, newPerms: Partial<UserPermissions>) => void;
   providers: Provider[];
@@ -408,9 +412,19 @@ const getLocalDateString = () => {
 };
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [userRole, setUserRole] = useState<UserRole>('admin');
-  const [activeUserId, setActiveUserId] = useState<string>('usr-1');
-  const [users, setUsers] = useState<AppUser[]>([]);
+  const { appUser, getModuleAccess, canEditModule } = useAuth();
+  const [userRole, setUserRole] = useState<UserRole>(appUser?.role || 'admin');
+  const [activeUserId, setActiveUserId] = useState<string>(appUser?.id || '');
+  const [activeModuleKey, setActiveModuleKey] = useState<AppModuleKey | null>(null);
+  const [users, setUsers] = useState<AppUser[]>(() => (appUser ? [appUser] : []));
+
+  // Sincronizar usuario autenticado desde AuthContext
+  useEffect(() => {
+    if (appUser) {
+      setActiveUserId(appUser.id);
+      setUserRole(appUser.isSuperAdmin ? 'admin' : appUser.role || 'caja');
+    }
+  }, [appUser]);
   const [rolePermissions, setRolePermissions] = useState<Record<UserRole, UserPermissions>>(DEFAULT_ROLE_PERMISSIONS);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -3562,9 +3576,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const hasPermission = (permission: keyof UserPermissions): boolean => {
     if (!permission) return true;
+    if (appUser?.isSuperAdmin) return true;
+
+    if (permission === 'canManageUsers') {
+      return canEditModule('maestros-usuarios');
+    }
+
+    if (activeModuleKey) {
+      const moduleLevel = getModuleAccess(activeModuleKey);
+      if (moduleLevel === 'none') return false;
+      if (moduleLevel === 'view') return false;
+      if (moduleLevel === 'create') {
+        return permission === 'canCreate' || permission === 'canInlineCreate';
+      }
+      if (moduleLevel === 'edit') {
+        return true;
+      }
+    }
+
     const safeUsers = Array.isArray(users) ? users : [];
     const activeUser =
       safeUsers.find((u) => u && u.id === activeUserId) ||
+      appUser ||
       safeUsers.find((u) => u && u.role === userRole);
     if (activeUser?.customPermissions && activeUser.customPermissions[permission] !== undefined) {
       return Boolean(activeUser.customPermissions[permission]);
@@ -4522,6 +4555,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         specialHoursPercentage,
         updateSpecialHoursPercentage,
         deleteClockRecord,
+        activeModuleKey,
+        setActiveModuleKey,
       }}
     >
       {children}

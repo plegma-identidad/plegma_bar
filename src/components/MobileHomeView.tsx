@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import {
   Search,
   Bell,
@@ -34,7 +35,9 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   onOpenSettings,
 }) => {
   const { branding, orders, employees, showToast } = useApp();
+  const { appUser, canViewModule, logout } = useAuth();
   const [showAmount, setShowAmount] = useState(true);
+  const firstName = appUser?.name?.trim().split(' ')[0] || 'Usuario';
 
   const strokeWidth = branding?.menuIconStrokeWidth ?? 2;
   const companyName = branding?.companyName || 'PLEGMA Gastro';
@@ -103,7 +106,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
           {/* Logout Button */}
           <button
             type="button"
-            onClick={() => showToast('Sesión cerrada exitosamente. Redirigiendo...', 'info')}
+            onClick={() => logout()}
             className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 hover:bg-rose-100 transition shadow-xs"
             title="Cerrar Sesión"
           >
@@ -115,7 +118,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
       {/* 2. User Greeting Banner */}
       <div>
         <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-1.5">
-          <span>Hola, Franco</span>
+          <span>Hola, {firstName}</span>
           <span className="text-lg">👋</span>
         </h2>
         <p className="text-xs text-slate-500 font-medium">
@@ -125,60 +128,70 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
 
       {/* 3. Top Quick Action Grid Pills */}
       <div className="grid grid-cols-5 gap-2 text-center">
-        <button
-          type="button"
-          onClick={() => onNavigateTab('gastos')}
-          className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-amber-300 hover:shadow-md transition group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-110 transition">
-            <DollarSign className="w-5 h-5" />
-          </div>
-          <span className="text-[11px] font-extrabold text-slate-800">Gastos</span>
-        </button>
+        {canViewModule('gastos') && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('gastos')}
+            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-amber-300 hover:shadow-md transition group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-110 transition">
+              <DollarSign className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-extrabold text-slate-800">Gastos</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onNavigateTab('maestros-cuentas')}
-          className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-            <Building className="w-5 h-5" />
-          </div>
-          <span className="text-[11px] font-extrabold text-slate-800">Cajas</span>
-        </button>
+        {canViewModule('ventas_caja') && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('ventas_caja')}
+            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
+              <Building className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-extrabold text-slate-800">Cajas</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onNavigateTab('maestros-clientes')}
-          className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-            <Users className="w-5 h-5" />
-          </div>
-          <span className="text-[11px] font-extrabold text-slate-800">Clientes</span>
-        </button>
+        {canViewModule('maestros-clientes') && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('maestros-clientes')}
+            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
+              <Users className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-extrabold text-slate-800">Clientes</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onNavigateTab('inbox')}
-          className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-            <FileText className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-extrabold text-slate-800 leading-tight">Monitor pedidos</span>
-        </button>
+        {canViewModule('inbox') && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('inbox')}
+            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
+              <FileText className="w-5 h-5" />
+            </div>
+            <span className="text-[10px] font-extrabold text-slate-800 leading-tight">Monitor pedidos</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onNavigateTab('kanban')}
-          className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-            <Calendar className="w-5 h-5" />
-          </div>
-          <span className="text-[11px] font-extrabold text-slate-800">Reservas</span>
-        </button>
+        {canViewModule('ventas_reservas') && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('ventas_reservas')}
+            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-extrabold text-slate-800">Reservas</span>
+          </button>
+        )}
       </div>
 
       {/* 4. Featured Dark Cash Card */}

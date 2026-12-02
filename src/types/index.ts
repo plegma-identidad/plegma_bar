@@ -287,8 +287,57 @@ export interface UserProfile {
   description: string;
 }
 
+export type AppModuleKey =
+  | 'kanban'
+  | 'items'
+  | 'producciones'
+  | 'ventas_carta'
+  | 'ventas_combos'
+  | 'ventas_pedidos'
+  | 'cocina_kds'
+  | 'ventas_caja'
+  | 'ventas_cc'
+  | 'ventas_reservas'
+  | 'sales_config'
+  | 'gastos'
+  | 'inbox'
+  | 'dashboard'
+  | 'audit'
+  | 'rrhh-empleados'
+  | 'rrhh-marcacion'
+  | 'rrhh-adelantos'
+  | 'rrhh-liquidaciones'
+  | 'maestros-clientes'
+  | 'maestros-proveedores'
+  | 'maestros-usuarios'
+  | 'maestros-depositos'
+  | 'maestros-cuentas'
+  | 'maestros-branding';
+
+export type ProfileModuleLevel = 'none' | 'view' | 'edit';
+export type UserExtraModuleLevel = 'view' | 'create' | 'edit';
+export type EffectiveModuleLevel = 'none' | 'view' | 'create' | 'edit';
+
+export interface SecurityRole {
+  id: string;
+  name: string;
+  description: string;
+  createdAt?: string;
+}
+
+export interface SecurityProfile {
+  id: string;
+  roleId: string;
+  roleName?: string;
+  name: string;
+  description: string;
+  moduleAccess: Partial<Record<AppModuleKey, ProfileModuleLevel>>;
+  createdAt?: string;
+}
+
 export interface AppUser {
   id: string;
+  authUserId?: string;
   dni: string;
   name: string;
   email: string;
@@ -298,9 +347,12 @@ export interface AppUser {
   profileName?: string;
   assignedRoleIds: string[];
   role?: UserRole;
+  isSuperAdmin?: boolean;
+  mustChangePassword?: boolean;
   status: 'Activo' | 'Inactivo';
   lastAccess?: string;
   customPermissions?: Partial<UserPermissions>;
+  extraModulePermissions?: Partial<Record<AppModuleKey, UserExtraModuleLevel>>;
 }
 
 export interface UserPermissions {

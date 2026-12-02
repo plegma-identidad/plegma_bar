@@ -6,6 +6,7 @@ import { Button } from './ui/Button';
 import { FormField, TextInput, SelectInput, SelectWithInlineAdd } from './ui/Form';
 import { StandardDataTable, Column } from './ui/DataTable';
 import { CashBoxesConfigModal } from './cash/CashBoxesConfigModal';
+import { SecurityManagementView } from './security/SecurityManagementView';
 import {
   Package,
   Store,
@@ -1772,125 +1773,11 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
         </div>
       )}
 
-      {/* VISTA 2: TABLA MAESTRO USUARIOS */}
-      {activeSubView === 'usuarios' && (
-        <div className="space-y-6 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <UserCheck className="w-5 h-5 text-indigo-600" />
-                  <span>Maestro de Usuarios</span>
-                </h2>
-                <p className="text-xs text-slate-500">Padrón de personal con DNI (Key DB). Haz clic en un usuario para editar sus datos o permisos.</p>
-              </div>
-            </div>
-            <Button
-              onClick={() => handleOpenUserForm()}
-              variant="primary"
-              size="md"
-              leftIcon={<Plus className="w-4 h-4" />}
-              requiredPermission="canCreate"
-              hideIfNoPermission={false}
-            >
-              + Nuevo Registro
-            </Button>
-          </div>
+      {/* VISTA 2: TABLA MAESTRO USUARIOS, ROLES Y PERFILES */}
+      {activeSubView === 'usuarios' && <SecurityManagementView initialTab="usuarios" />}
 
-          <StandardDataTable
-            data={users}
-            columns={userColumns}
-            keyExtractor={(u) => u?.id || u?.dni || Math.random().toString()}
-            searchFilterKey={(u) => `${u?.dni || u?.id || ''} ${u?.name || ''} ${u?.email || ''} ${u?.role || ''}`}
-            searchPlaceholder="Buscar usuario por DNI, nombre o email..."
-            title="Usuarios del Sistema"
-            onRowClick={(u) => handleOpenUserForm(u)}
-          />
-        </div>
-      )}
-
-      {/* VISTA 3: PERFILES (CARGOS) & ROLES GRANULARES */}
-      {activeSubView === 'perfiles' && (
-        <div className="space-y-8 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-cyan-600" />
-                  <span>Gestión de Perfiles (Cargos) & Roles Granulares</span>
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Crea los cargos del personal y define roles granulares con permisos específicos por cada módulo (No ver, Ver, Crear, Editar, Acceso Total).
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* SECCIÓN 1: PERFILES (CARGOS DE PUESTO) */}
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 text-white p-4 rounded-xl">
-              <div>
-                <h3 className="font-bold text-sm flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-purple-400" />
-                  <span>1. Catálogo de Perfiles (Cargos del Personal)</span>
-                </h3>
-                <p className="text-xs text-slate-300">Función u ocupación dentro del local (Ej. Administrador, Cocinero, Cajero, Mozo, Barman, Depósito).</p>
-              </div>
-              <Button
-                onClick={() => handleOpenProfileForm()}
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus className="w-4 h-4" />}
-              >
-                + Nuevo Perfil (Cargo)
-              </Button>
-            </div>
-
-            <StandardDataTable
-              data={userProfiles}
-              columns={profileColumns}
-              keyExtractor={(p) => p?.id || Math.random().toString()}
-              searchFilterKey={(p) => `${p?.name || ''} ${p?.description || ''}`}
-              searchPlaceholder="Buscar perfil por nombre o cargo..."
-              title="Perfiles (Cargos) Registrados"
-              onRowClick={(p) => handleOpenProfileForm(p)}
-            />
-          </div>
-
-          {/* SECCIÓN 2: ROLES GRANULARES (PERMISOS POR MÓDULO) */}
-          <div className="space-y-4 pt-4 border-t border-slate-200">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 text-white p-4 rounded-xl">
-              <div>
-                <h3 className="font-bold text-sm flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-400" />
-                  <span>2. Roles Granulares & Matriz de Permisos por Módulo</span>
-                </h3>
-                <p className="text-xs text-slate-300">Configuración de acciones permitidas (No ver, Ver, Crear, Editar, Acceso Total) por cada funcionalidad.</p>
-              </div>
-              <Button
-                onClick={() => handleOpenRoleForm()}
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus className="w-4 h-4" />}
-              >
-                + Nuevo Rol Granular
-              </Button>
-            </div>
-
-            <StandardDataTable
-              data={granularRoles}
-              columns={granularRoleColumns}
-              keyExtractor={(r) => r?.id || Math.random().toString()}
-              searchFilterKey={(r) => `${r?.name || ''} ${r?.description || ''}`}
-              searchPlaceholder="Buscar rol por nombre o permisos..."
-              title="Roles Granulares Registrados"
-              onRowClick={(r) => handleOpenRoleForm(r)}
-            />
-          </div>
-        </div>
-      )}
+      {/* VISTA 3: PERFILES & ROLES GRANULARES */}
+      {activeSubView === 'perfiles' && <SecurityManagementView initialTab="perfiles" />}
 
       {/* VISTA 4: TABLA CATEGORÍAS */}
       {activeSubView === 'categorias' && (

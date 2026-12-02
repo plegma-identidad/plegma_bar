@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Eye, Loader2, LogOut, ShieldAlert } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
+import { LoginView } from './components/LoginView';
+import { PasswordChangeView } from './components/PasswordChangeView';
+import { isAppModuleKey } from './data/appModules';
+import plegmaLogo from './assets/logo-plegma.png';
 import { Navbar } from './components/Navbar';
 import { KanbanBoard } from './components/KanbanBoard';
 import { ProviderSheet } from './components/ProviderSheet';
@@ -33,16 +40,18 @@ import { ProductionsView } from './components/productions/ProductionsView';
 import { ExpensesView } from './components/expenses/ExpensesView';
 import { KitchenDisplayView } from './components/kitchen/KitchenDisplayView';
 import { useIsMobile } from './hooks/useIsMobile';
-import { Provider, Order, StockCount } from './types';
+import { AppModuleKey, Provider, Order, StockCount } from './types';
 
 function MainLayout() {
-  const { providers, orders, branding } = useApp();
+  const { providers, orders, branding, setActiveModuleKey, showToast } = useApp();
+  const { appUser, canViewModule, getModuleAccess, firstAccessibleModule, refreshProfile, logout } = useAuth();
   const isMobile = useIsMobile(768);
   const isSidebar = branding?.navigationStyle === 'sidebar';
 
-  const [currentTab, setCurrentTab] = useState<string>(() =>
-    window.innerWidth < 768 ? 'mobile_home' : 'kanban'
-  );
+  const [currentTab, setCurrentTab] = useState<string>(() => {
+    if (window.innerWidth < 768) return 'mobile_home';
+    return firstAccessibleModule || 'kanban';
+  });
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -63,7 +72,20 @@ function MainLayout() {
     'empleados' | 'marcacion' | 'adelantos' | 'liquidaciones' | null
   >('empleados');
 
-  const handleNavigateTab = (tabId: string) => {
+  const resolveCurrentModuleKey = (): AppModuleKey | null => {
+    if (currentTab === 'mobile_home') return null;
+    if (currentTab === 'maestros') {
+      const candidate = maestrosSubTab ? `maestros-${maestrosSubTab}` : null;
+      return candidate && isAppModuleKey(candidate) ? candidate : null;
+    }
+    if (currentTab === 'recursos_humanos') {
+      const candidate = `rrhh-${rrhhSubTab || 'empleados'}`;
+      return isAppModuleKey(candidate) ? candidate : null;
+    }
+    return isAppModuleKey(currentTab) ? currentTab : null;
+  };
+
+  const applyModuleNavigation = (tabId: string) => {
     if (tabId.startsWith('maestros-')) {
       const sub = tabId.replace('maestros-', '') as any;
       setMaestrosSubTab(sub);
@@ -76,11 +98,61 @@ function MainLayout() {
       if (tabId === 'maestros') {
         setMaestrosSubTab(null);
       } else if (tabId === 'recursos_humanos') {
-        setRrhhSubTab('empleados');
+        const firstRrhh = (['empleados', 'marcacion', 'adelantos', 'liquidaciones'] as const).find(
+          (sub) => canViewModule(`rrhh-${sub}`)
+        );
+        setRrhhSubTab(firstRrhh || 'empleados');
       }
       setCurrentTab(tabId as any);
     }
   };
+
+  const handleNavigateTab = (tabId: string) => {
+    if (tabId === 'mobile_home' || tabId === 'maestros') {
+      applyModuleNavigation(tabId);
+      return;
+    }
+
+    if (isAppModuleKey(tabId) && !canViewModule(tabId)) {
+      showToast('No tenés permiso para acceder a esta visualización.', 'warning');
+      return;
+    }
+
+    applyModuleNavigation(tabId);
+  };
+
+  const activeModuleKey = resolveCurrentModuleKey();
+  const activeModuleLevel = activeModuleKey ? getModuleAccess(activeModuleKey) : null;
+
+  // Sincronizar módulo activo con AppContext para que hasPermission() respete Ver / Crear / Ver y Editar
+  useEffect(() => {
+    setActiveModuleKey(activeModuleKey);
+  }, [activeModuleKey, setActiveModuleKey]);
+
+  // Redirigir automáticamente si la vista actual no está habilitada para el perfil del usuario
+  useEffect(() => {
+    if (currentTab === 'mobile_home') return;
+    if (!firstAccessibleModule) return;
+
+    const currentKey = resolveCurrentModuleKey();
+    if (currentKey && !canViewModule(currentKey)) {
+      applyModuleNavigation(firstAccessibleModule);
+    } else if (currentTab === 'maestros' && !maestrosSubTab) {
+      const hasAnyMaestro = (
+        [
+          'maestros-clientes',
+          'maestros-proveedores',
+          'maestros-usuarios',
+          'maestros-depositos',
+          'maestros-cuentas',
+          'maestros-branding',
+        ] as AppModuleKey[]
+      ).some((k) => canViewModule(k));
+      if (!hasAnyMaestro) {
+        applyModuleNavigation(firstAccessibleModule);
+      }
+    }
+  }, [currentTab, maestrosSubTab, rrhhSubTab, firstAccessibleModule, canViewModule]);
 
   // Quick Action Handlers from Kanban
   const handleSelectProvider = (provider: Provider) => {
@@ -151,6 +223,48 @@ function MainLayout() {
 
       {/* Main Container View Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden pb-20 md:pb-6 print:hidden">
+        {/* Banner Solo Lectura cuando el permiso efectivo de la vista es 'view' */}
+        {activeModuleLevel === 'view' && (
+          <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
+            <Eye className="w-4 h-4 text-sky-600 shrink-0" />
+            <span>
+              <strong>Modo Solo Lectura:</strong> tu perfil permite visualizar esta pantalla pero no realizar modificaciones.
+            </span>
+          </div>
+        )}
+
+        {/* Estado vacío si el usuario no tiene ninguna visualización habilitada */}
+        {!firstAccessibleModule ? (
+          <div className="max-w-md mx-auto mt-16 bg-white rounded-2xl border border-slate-200 p-8 shadow-sm text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-[#e84b73] flex items-center justify-center mx-auto border border-rose-100">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-extrabold text-slate-900">Sin visualizaciones asignadas</h2>
+              <p className="text-xs text-slate-500">
+                Tu usuario ({appUser?.email}) no tiene pantallas habilitadas en su perfil actual. Contactá a un administrador para asignar un perfil o permisos.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => refreshProfile()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <span>Reintentar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] text-white text-xs font-bold cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Mobile Sub-module Back Header Button */}
         {isMobile && currentTab !== 'mobile_home' && (
           <div className="md:hidden flex items-center justify-between pb-2 border-b border-slate-200">
@@ -243,6 +357,8 @@ function MainLayout() {
             initialSubView={maestrosSubTab}
           />
         )}
+          </>
+        )}
       </main>
 
       {/* MODAL 1: Provider Sheet (Ficha Operativa del Proveedor) */}
@@ -319,10 +435,60 @@ function MainLayout() {
   );
 }
 
+function AuthGate() {
+  const { session, appUser, isInitializing, isPasswordRecovery } = useAuth();
+
+  return (
+    <AnimatePresence mode="wait">
+      {isInitializing ? (
+        <motion.div
+          key="auth-loading"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25 }}
+          className="min-h-screen w-full bg-[#f8fafc] flex flex-col items-center justify-center gap-5 px-4"
+        >
+          <img
+            src={plegmaLogo}
+            alt="PLEGMA"
+            className="h-14 w-auto object-contain select-none"
+            draggable={false}
+          />
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <Loader2 className="w-4 h-4 animate-spin text-[#e84b73]" />
+            <span>Verificando sesión...</span>
+          </div>
+        </motion.div>
+      ) : !session || !appUser ? (
+        <LoginView key="auth-login" />
+      ) : isPasswordRecovery || appUser.mustChangePassword ? (
+        <PasswordChangeView
+          key="auth-password-change"
+          mode={isPasswordRecovery ? 'recovery' : 'first-login'}
+        />
+      ) : (
+        <motion.div
+          key="auth-app"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.35, ease: 'easeOut' }}
+          className="min-h-screen w-full"
+        >
+          <AppProvider>
+            <MainLayout />
+          </AppProvider>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 export default function App() {
   return (
-    <AppProvider>
-      <MainLayout />
-    </AppProvider>
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
   );
 }
