@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { SiteConfig, RestaurantTableConfig, SaleTypeConfig } from '../types';
 
 export const posConfigService = {
@@ -7,10 +8,11 @@ export const posConfigService = {
   // ----------------------------------------------------
   async getSites(): Promise<SiteConfig[]> {
     try {
-      const { data, error } = await supabase
-        .from('site_configs')
-        .select('*')
-        .order('sort_order', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('site_configs')
+          .select('*')
+      ).order('sort_order', { ascending: true });
 
       if (error) {
         console.error('Error al obtener sectores desde Supabase:', error);
@@ -37,6 +39,7 @@ export const posConfigService = {
         description: site.description || null,
         active: site.active ?? true,
         sort_order: site.order ?? 1,
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase
@@ -115,10 +118,11 @@ export const posConfigService = {
   // ----------------------------------------------------
   async getTables(): Promise<RestaurantTableConfig[]> {
     try {
-      const { data, error } = await supabase
-        .from('restaurant_tables')
-        .select('*')
-        .order('number', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('restaurant_tables')
+          .select('*')
+      ).order('number', { ascending: true });
 
       if (error) {
         console.error('Error al obtener mesas desde Supabase:', error);
@@ -151,6 +155,7 @@ export const posConfigService = {
         name: table.name || `Mesa ${table.number}`,
         is_free: table.isFree ?? true,
         active: table.active ?? true,
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase
@@ -238,10 +243,11 @@ export const posConfigService = {
   // ----------------------------------------------------
   async getSaleTypes(): Promise<SaleTypeConfig[]> {
     try {
-      const { data, error } = await supabase
-        .from('sale_type_configs')
-        .select('*')
-        .order('name', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('sale_type_configs')
+          .select('*')
+      ).order('name', { ascending: true });
 
       if (error) {
         console.error('Error al obtener tipos de venta desde Supabase:', error);
@@ -278,6 +284,7 @@ export const posConfigService = {
         auto_print_ticket: saleType.autoPrintTicket ?? true,
         kitchen_printer: saleType.kitchenPrinter || null,
         active: saleType.active ?? true,
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase

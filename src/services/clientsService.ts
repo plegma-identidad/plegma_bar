@@ -1,15 +1,16 @@
 import { supabase } from '../lib/supabase';
+import { centersService } from './centersService';
 import { Client } from '../types';
 
 export const clientsService = {
   /**
-   * Obtiene todos los clientes desde Supabase ordenados por nombre.
+   * Obtiene todos los clientes desde Supabase ordenados por nombre, con sus centros asignados.
    */
   async getAll(): Promise<Client[]> {
-    const { data, error } = await supabase
-      .from('clients')
-      .select('*')
-      .order('name', { ascending: true });
+    const [{ data, error }, centerMap] = await Promise.all([
+      supabase.from('clients').select('*').order('name', { ascending: true }),
+      centersService.getAllClientCenterMap(),
+    ]);
 
     if (error) {
       console.error('Error al obtener clientes de Supabase:', error);
@@ -32,11 +33,13 @@ export const clientsService = {
       cuit: row.cuit || '',
       email: row.email || '',
       active: row.active ?? true,
+      allCenters: row.all_centers ?? true,
+      assignedCenterIds: centerMap[row.id] || [],
     }));
   },
 
   /**
-   * Guarda o actualiza un cliente en Supabase.
+   * Guarda o actualiza un cliente en Supabase y sincroniza sus centros asignados.
    */
   async save(client: Client): Promise<Client | null> {
     const isNew = !client.id || client.id.startsWith('cli-');
@@ -56,6 +59,7 @@ export const clientsService = {
       cuit: client.cuit || '',
       email: client.email || '',
       active: client.active ?? true,
+      all_centers: client.allCenters ?? true,
     };
 
     if (!isNew) {
@@ -71,6 +75,11 @@ export const clientsService = {
     if (error) {
       console.error('Error al guardar cliente en Supabase:', error);
       return null;
+    }
+
+    const assignedIds = client.allCenters ? [] : client.assignedCenterIds || [];
+    if (Array.isArray(client.assignedCenterIds) || typeof client.allCenters === 'boolean') {
+      await centersService.setClientCenters(data.id, assignedIds);
     }
 
     return {
@@ -89,6 +98,8 @@ export const clientsService = {
       cuit: data.cuit || '',
       email: data.email || '',
       active: data.active ?? true,
+      allCenters: data.all_centers ?? true,
+      assignedCenterIds: assignedIds,
     };
   },
 
@@ -107,5 +118,5 @@ export const clientsService = {
     }
 
     return true;
-  }
+  },
 };

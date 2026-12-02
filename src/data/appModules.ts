@@ -1,5 +1,13 @@
 import { AppModuleKey, EffectiveModuleLevel, ProfileModuleLevel, UserExtraModuleLevel } from '../types';
 
+/**
+ * Define cómo interactúa cada pantalla con el selector multi-centro:
+ * - 'single': operativa por concesión puntual (NO permite "Todas las Concesiones")
+ * - 'consolidable': permite ver una concesión individual O "Todas las Concesiones"
+ * - 'global': catálogo compartido de la Razón Social Madre (no cambia por concesión)
+ */
+export type ModuleCenterScope = 'single' | 'consolidable' | 'global';
+
 export interface AppModuleDefinition {
   key: AppModuleKey;
   label: string;
@@ -12,6 +20,7 @@ export interface AppModuleDefinition {
     | 'recursos_humanos'
     | 'maestros';
   sectionLabel: string;
+  centerScope: ModuleCenterScope;
 }
 
 export const APP_MODULES: AppModuleDefinition[] = [
@@ -22,13 +31,15 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Kanban semanal de proveedores y conteos',
     sectionId: 'gestion_operativa',
     sectionLabel: 'Gestión Operativa',
+    centerScope: 'single',
   },
   {
     key: 'items',
     label: 'Maestro Insumos & Stock',
-    description: 'Catálogo de insumos, límites y precios',
+    description: 'Catálogo compartido de insumos con stock por concesión',
     sectionId: 'gestion_operativa',
     sectionLabel: 'Gestión Operativa',
+    centerScope: 'single',
   },
   {
     key: 'producciones',
@@ -36,6 +47,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Preparaciones internas, recetas de insumos y costos',
     sectionId: 'gestion_operativa',
     sectionLabel: 'Gestión Operativa',
+    centerScope: 'global',
   },
 
   // Ventas
@@ -45,6 +57,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Recetas, productos de fabricación y reventa',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'global',
   },
   {
     key: 'ventas_combos',
@@ -52,6 +65,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Combos configurables, secciones y recargos',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'global',
   },
   {
     key: 'ventas_pedidos',
@@ -59,6 +73,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Toma POS táctil, comandas a cocina y cobro dividido',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
   {
     key: 'cocina_kds',
@@ -66,6 +81,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Pantalla KDS táctil, tiempos de preparación y consolidado',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
   {
     key: 'ventas_caja',
@@ -73,6 +89,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Apertura, cierres de turno, retiros y conciliación',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
   {
     key: 'ventas_cc',
@@ -80,6 +97,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Cuentas corrientes de clientes, consumos y recibos',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
   {
     key: 'ventas_reservas',
@@ -87,6 +105,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Gestión de comensales, mesas y reservas',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
   {
     key: 'sales_config',
@@ -94,6 +113,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Mesas físicas, capacidad, tipos de venta y sectores',
     sectionId: 'ventas',
     sectionLabel: 'Ventas',
+    centerScope: 'single',
   },
 
   // Compras y Gastos
@@ -103,6 +123,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Consolidación de egresos, recurrentes y comprobantes',
     sectionId: 'compras_comprobantes',
     sectionLabel: 'Compras y Gastos',
+    centerScope: 'single',
   },
   {
     key: 'inbox',
@@ -110,15 +131,25 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Órdenes, recepciones, comprobantes y pagos',
     sectionId: 'compras_comprobantes',
     sectionLabel: 'Compras y Gastos',
+    centerScope: 'single',
   },
 
   // Reportes y Control
+  {
+    key: 'monitor_multicentro',
+    label: 'Monitor Multi-Centro',
+    description: 'Comparativo gerencial de concesiones, cajas, stock y marcaciones',
+    sectionId: 'reportes_control',
+    sectionLabel: 'Reportes y Control',
+    centerScope: 'consolidable',
+  },
   {
     key: 'dashboard',
     label: 'Dashboard Compras',
     description: 'KPIs de compras, variaciones y análisis',
     sectionId: 'reportes_control',
     sectionLabel: 'Reportes y Control',
+    centerScope: 'consolidable',
   },
   {
     key: 'audit',
@@ -126,6 +157,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Log de actividades y eventos del sistema',
     sectionId: 'reportes_control',
     sectionLabel: 'Reportes y Control',
+    centerScope: 'consolidable',
   },
 
   // Recursos Humanos
@@ -135,6 +167,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Fichas, puestos, valor hora y cronogramas',
     sectionId: 'recursos_humanos',
     sectionLabel: 'Recursos Humanos',
+    centerScope: 'consolidable',
   },
   {
     key: 'rrhh-marcacion',
@@ -142,6 +175,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Registro de reloj y control de asistencia',
     sectionId: 'recursos_humanos',
     sectionLabel: 'Recursos Humanos',
+    centerScope: 'single',
   },
   {
     key: 'rrhh-adelantos',
@@ -149,13 +183,15 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Vales, adelantos y consumos de personal',
     sectionId: 'recursos_humanos',
     sectionLabel: 'Recursos Humanos',
+    centerScope: 'single',
   },
   {
     key: 'rrhh-liquidaciones',
     label: 'RRHH — Liquidaciones',
-    description: 'Cálculo de haberes y horas trabajadas',
+    description: 'Cálculo de haberes y horas trabajadas consolidadas',
     sectionId: 'recursos_humanos',
     sectionLabel: 'Recursos Humanos',
+    centerScope: 'consolidable',
   },
 
   // Maestros
@@ -165,6 +201,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Cuentas corrientes y clientes',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'consolidable',
   },
   {
     key: 'maestros-proveedores',
@@ -172,6 +209,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Fichas comerciales y rubros',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'global',
   },
   {
     key: 'maestros-usuarios',
@@ -179,6 +217,15 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Gestión de usuarios, roles, perfiles y permisos',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'global',
+  },
+  {
+    key: 'maestros-centros',
+    label: 'Maestros — Razón Social y Concesiones',
+    description: 'Razón social madre, sucursales y concesiones',
+    sectionId: 'maestros',
+    sectionLabel: 'Maestros',
+    centerScope: 'global',
   },
   {
     key: 'maestros-depositos',
@@ -186,6 +233,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Puntos de acopio y ubicaciones',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'global',
   },
   {
     key: 'maestros-cuentas',
@@ -193,6 +241,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Cuentas operativas y saldos',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'single',
   },
   {
     key: 'maestros-branding',
@@ -200,6 +249,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
     description: 'Colores, logos y estilo de navegación',
     sectionId: 'maestros',
     sectionLabel: 'Maestros',
+    centerScope: 'global',
   },
 ];
 
@@ -250,4 +300,9 @@ export function isAppModuleKey(value: string): value is AppModuleKey {
 
 export function getModuleLabel(key: AppModuleKey): string {
   return APP_MODULES.find((m) => m.key === key)?.label || key;
+}
+
+export function getModuleCenterScope(key: AppModuleKey | null): ModuleCenterScope {
+  if (!key) return 'single';
+  return APP_MODULES.find((m) => m.key === key)?.centerScope || 'single';
 }

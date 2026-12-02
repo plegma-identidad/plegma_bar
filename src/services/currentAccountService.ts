@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { CurrentAccountMovement, Receipt, EmployeeConsumption } from '../types';
 
 export const currentAccountService = {
@@ -7,10 +8,11 @@ export const currentAccountService = {
   // ----------------------------------------------------
   async getMovements(): Promise<CurrentAccountMovement[]> {
     try {
-      const { data, error } = await supabase
-        .from('current_account_movements')
-        .select('*')
-        .order('date_time', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('current_account_movements')
+          .select('*')
+      ).order('date_time', { ascending: false });
 
       if (error) {
         console.error('Error al obtener movimientos de cuenta corriente desde Supabase:', error);
@@ -55,6 +57,7 @@ export const currentAccountService = {
         requester: mov.requester || null,
         picked_up_by: mov.pickedUpBy || null,
         line_state: mov.lineState || 'Pendiente',
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase
@@ -102,10 +105,11 @@ export const currentAccountService = {
   // ----------------------------------------------------
   async getReceipts(): Promise<Receipt[]> {
     try {
-      const { data, error } = await supabase
-        .from('receipts')
-        .select('*')
-        .order('date_time', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('receipts')
+          .select('*')
+      ).order('date_time', { ascending: false });
 
       if (error) {
         console.error('Error al obtener recibos desde Supabase:', error);
@@ -177,6 +181,7 @@ export const currentAccountService = {
 
         return { ...receipt, id: data.id };
       } else {
+        payload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('receipts')
           .insert(payload)
@@ -217,10 +222,11 @@ export const currentAccountService = {
   // ----------------------------------------------------
   async getEmployeeConsumptions(): Promise<EmployeeConsumption[]> {
     try {
-      const { data, error } = await supabase
-        .from('employee_consumptions')
-        .select('*')
-        .order('date', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('employee_consumptions')
+          .select('*')
+      ).order('date', { ascending: false });
 
       if (error) {
         console.error('Error al obtener consumos de empleados desde Supabase:', error);
@@ -263,6 +269,7 @@ export const currentAccountService = {
         detail: ec.detail || '',
         liquidation_period: ec.liquidationPeriod || null,
         status: ec.status || 'Pendiente',
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase

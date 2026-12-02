@@ -129,6 +129,8 @@ export interface StockCount {
   status: 'borrador' | 'finalizado';
   items: StockCountItem[];
   notes?: string;
+  centerId?: string;
+  centerName?: string;
 }
 
 export interface OrderItem {
@@ -261,6 +263,8 @@ export interface Client {
   email?: string;
   cuit?: string;
   categoryId?: string;
+  allCenters?: boolean;
+  assignedCenterIds?: string[];
 }
 
 export type ModuleActionLevel = 'none' | 'view' | 'create' | 'edit' | 'full';
@@ -301,6 +305,7 @@ export type AppModuleKey =
   | 'sales_config'
   | 'gastos'
   | 'inbox'
+  | 'monitor_multicentro'
   | 'dashboard'
   | 'audit'
   | 'rrhh-empleados'
@@ -310,6 +315,7 @@ export type AppModuleKey =
   | 'maestros-clientes'
   | 'maestros-proveedores'
   | 'maestros-usuarios'
+  | 'maestros-centros'
   | 'maestros-depositos'
   | 'maestros-cuentas'
   | 'maestros-branding';
@@ -335,6 +341,32 @@ export interface SecurityProfile {
   createdAt?: string;
 }
 
+export interface Organization {
+  id: string;
+  legalName: string;
+  tradeName?: string;
+  cuit?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  logoUrl?: string;
+  active: boolean;
+  createdAt?: string;
+}
+
+export interface Center {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  address?: string;
+  phone?: string;
+  managerName?: string;
+  isDefault: boolean;
+  active: boolean;
+  createdAt?: string;
+}
+
 export interface AppUser {
   id: string;
   authUserId?: string;
@@ -349,6 +381,10 @@ export interface AppUser {
   role?: UserRole;
   isSuperAdmin?: boolean;
   mustChangePassword?: boolean;
+  organizationId?: string;
+  allCentersAccess?: boolean;
+  defaultCenterId?: string;
+  assignedCenterIds?: string[];
   status: 'Activo' | 'Inactivo';
   lastAccess?: string;
   customPermissions?: Partial<UserPermissions>;
@@ -538,6 +574,8 @@ export interface Employee {
   isPartner: boolean; // Si / No, Obligatorio
   relatedProviderId?: string; // Lista [EXT] Proveedores
   active: boolean; // Si / No, Obligatorio
+  allCenters?: boolean;
+  assignedCenterIds?: string[];
 
   // Datos de Cuenta / Pago
   bankCompany?: 'Mercado Pago' | 'Naranja X' | 'Banco' | 'Ualá' | 'Otra';
@@ -567,6 +605,8 @@ export interface ClockRecord {
   modificationReason?: string;
   modifiedAt?: string;
   notes?: string;
+  centerId?: string;
+  centerName?: string;
 }
 
 export type AdvanceStatus = 'Pendiente' | 'En descuento' | 'Descontado' | 'Anulado';
@@ -610,6 +650,8 @@ export interface EmployeeAdvance {
   status: AdvanceStatus;
   installments: AdvanceInstallment[];
   createdUser?: string;
+  centerId?: string;
+  centerName?: string;
 }
 
 export type PayrunStatus = 'Pendiente' | 'En curso' | 'Liquidada' | 'Anulada';
@@ -621,6 +663,14 @@ export interface PayrunDeduction {
   detail: string; // e.g. "3/4 cuota (1 de 3)" or "Pedido #40.663"
   amount: number;
   sourceId?: string;
+}
+
+export interface PayrunEmployeeCenterBreakdown {
+  centerId: string;
+  centerName: string;
+  hoursDecimal: number;
+  shiftsCount: number;
+  grossAmount: number;
 }
 
 export interface PayrunEmployeeDetail {
@@ -641,6 +691,7 @@ export interface PayrunEmployeeDetail {
   paymentMethod?: string;
   cashRegister?: string;
   paymentDate?: string;
+  centerBreakdown?: PayrunEmployeeCenterBreakdown[];
 }
 
 export interface Payrun {
@@ -835,6 +886,8 @@ export interface Reservation {
   fulfilledAt?: string;
   fulfilledOkNotes?: string;
   logs?: ReservationLog[];       // Log de modificaciones inmutable
+  centerId?: string;
+  centerName?: string;
 }
 
 // ----------------------------------------------------

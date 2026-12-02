@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RecurringExpense, Provider, OperativeCashBox, RecurringFrequency } from '../../types';
 import { expensesService } from '../../services/expensesService';
+import { useCenters } from '../../context/CenterContext';
 import {
   X,
   Plus,
@@ -32,6 +33,7 @@ export const RecurringExpensesModal: React.FC<RecurringExpensesModalProps> = ({
   onRefreshExpenses,
   showToast,
 }) => {
+  const { activeCenterId } = useCenters();
   const [recurringList, setRecurringList] = useState<RecurringExpense[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -64,7 +66,7 @@ export const RecurringExpensesModal: React.FC<RecurringExpensesModalProps> = ({
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [activeCenterId]);
 
   const handleOpenNew = () => {
     setEditingId(null);

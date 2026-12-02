@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useCenters } from '../context/CenterContext';
+import { CenterAssignmentPicker } from './centers/CenterAssignmentPicker';
 import { Employee, HourlyRateLog, WorkScheduleItem, EmployeeDayOfWeek } from '../types';
 import { DEFAULT_POSITIONS, DEFAULT_PROFILES } from '../data/initialData';
 import {
@@ -41,6 +43,7 @@ const ALL_DAYS: EmployeeDayOfWeek[] = [
 
 export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, onClose }) => {
   const { addOrUpdateEmployee, providers, employees, showToast, specialHoursPercentage } = useApp();
+  const { allCenters, activeCenterId } = useCenters();
 
   const [activeTab, setActiveTab] = useState<
     'generales' | 'pago' | 'valor_hora' | 'cronograma' | 'historial'
@@ -66,6 +69,13 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
   const [isPartner, setIsPartner] = useState(employeeToEdit?.isPartner || false);
   const [relatedProviderId, setRelatedProviderId] = useState(employeeToEdit?.relatedProviderId || '');
   const [active, setActive] = useState(employeeToEdit?.active !== undefined ? employeeToEdit.active : true);
+  const [allCentersFlag, setAllCentersFlag] = useState<boolean>(
+    employeeToEdit ? (employeeToEdit.allCenters ?? true) : true
+  );
+  const [assignedCenterIds, setAssignedCenterIds] = useState<string[]>(
+    employeeToEdit?.assignedCenterIds ||
+      (activeCenterId && activeCenterId !== 'ALL' ? [activeCenterId] : [])
+  );
 
   // Form State - Datos de Pago
   const [bankCompany, setBankCompany] = useState<
@@ -193,6 +203,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
       isPartner,
       relatedProviderId,
       active,
+      allCenters: allCentersFlag,
+      assignedCenterIds: allCentersFlag ? [] : assignedCenterIds,
       bankCompany,
       accountType,
       cbuCvu: cbuCvu.trim(),
@@ -520,6 +532,18 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
                     ))}
                   </select>
                 </div>
+
+                {/* Concesiones donde trabaja este operario */}
+                <CenterAssignmentPicker
+                  centers={allCenters}
+                  allSelected={allCentersFlag}
+                  selectedCenterIds={assignedCenterIds}
+                  onChangeAll={setAllCentersFlag}
+                  onChangeSelectedIds={setAssignedCenterIds}
+                  title="Concesiones donde trabaja este empleado"
+                  allLabel="Habilitado en todas las concesiones"
+                  description="Podrá marcar ingreso/egreso en las concesiones tildadas; cada fichaje guardará en qué concesión ocurrió."
+                />
               </div>
             )}
 

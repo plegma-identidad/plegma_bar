@@ -1,5 +1,34 @@
 import { supabase } from '../lib/supabase';
+import { centersService } from './centersService';
 import { AppUser, GranularRole } from '../types';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function mapUserRow(row: any, assignedCenterIds: string[] = []): AppUser {
+  return {
+    id: row.id,
+    authUserId: row.auth_user_id || undefined,
+    dni: row.dni,
+    name: row.name,
+    email: row.email,
+    phone: row.phone || undefined,
+    address: row.address || undefined,
+    profileId: row.profile_id || undefined,
+    profileName: row.profile_name || undefined,
+    role: row.role || 'caja',
+    assignedRoleIds: row.assigned_role_ids || [],
+    isSuperAdmin: Boolean(row.is_superadmin),
+    mustChangePassword: Boolean(row.must_change_password),
+    organizationId: row.organization_id || undefined,
+    allCentersAccess: Boolean(row.is_superadmin) || Boolean(row.all_centers_access),
+    defaultCenterId: row.default_center_id || undefined,
+    assignedCenterIds,
+    status: (row.status as 'Activo' | 'Inactivo') || 'Activo',
+    lastAccess: row.last_access || undefined,
+    customPermissions: row.custom_permissions || undefined,
+    extraModulePermissions: row.extra_module_permissions || undefined,
+  };
+}
 
 export const usersService = {
   // ----------------------------------------------------
@@ -7,35 +36,17 @@ export const usersService = {
   // ----------------------------------------------------
   async getUsers(): Promise<AppUser[]> {
     try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .order('name', { ascending: true });
+      const [{ data, error }, centerMap] = await Promise.all([
+        supabase.from('app_users').select('*').order('name', { ascending: true }),
+        centersService.getAllUserCenterMap(),
+      ]);
 
       if (error) {
         console.error('Error al obtener usuarios desde Supabase:', error);
         return [];
       }
 
-      return (data || []).map((row) => ({
-        id: row.id,
-        authUserId: row.auth_user_id || undefined,
-        dni: row.dni,
-        name: row.name,
-        email: row.email,
-        phone: row.phone || undefined,
-        address: row.address || undefined,
-        profileId: row.profile_id || undefined,
-        profileName: row.profile_name || undefined,
-        role: row.role || 'caja',
-        assignedRoleIds: row.assigned_role_ids || [],
-        isSuperAdmin: Boolean(row.is_superadmin),
-        mustChangePassword: Boolean(row.must_change_password),
-        status: (row.status as 'Activo' | 'Inactivo') || 'Activo',
-        lastAccess: row.last_access || undefined,
-        customPermissions: row.custom_permissions || undefined,
-        extraModulePermissions: row.extra_module_permissions || undefined,
-      }));
+      return (data || []).map((row) => mapUserRow(row, centerMap[row.id] || []));
     } catch (err) {
       console.error('Exception al obtener usuarios:', err);
       return [];
@@ -44,19 +55,14 @@ export const usersService = {
 
   async saveUser(user: AppUser): Promise<AppUser | null> {
     try {
-      const isExistingUuid =
-        user.id &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id);
+      const isExistingUuid = Boolean(user.id && UUID_REGEX.test(user.id));
 
-      const validRoleIds = (user.assignedRoleIds || []).filter((id) =>
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-      );
-
-      const validProfileId =
-        user.profileId &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.profileId)
-          ? user.profileId
-          : null;
+      const validRoleIds = (user.assignedRoleIds || []).filter((id) => UUID_REGEX.test(id));
+      const validProfileId = user.profileId && UUID_REGEX.test(user.profileId) ? user.profileId : null;
+      const validOrgId =
+        user.organizationId && UUID_REGEX.test(user.organizationId) ? user.organizationId : null;
+      const validDefaultCenterId =
+        user.defaultCenterId && UUID_REGEX.test(user.defaultCenterId) ? user.defaultCenterId : null;
 
       const payload: Record<string, any> = {
         dni: user.dni,
@@ -81,77 +87,42 @@ export const usersService = {
         payload.must_change_password = user.mustChangePassword;
       }
 
-      if (
-        user.authUserId &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.authUserId)
-      ) {
+      if (typeof user.allCentersAccess === 'boolean') {
+        payload.all_centers_access = user.allCentersAccess;
+      }
+
+      if (validOrgId) {
+        payload.organization_id = validOrgId;
+      }
+
+      if (validDefaultCenterId || user.defaultCenterId === '') {
+        payload.default_center_id = validDefaultCenterId;
+      }
+
+      if (user.authUserId && UUID_REGEX.test(user.authUserId)) {
         payload.auth_user_id = user.authUserId;
       }
 
-      if (isExistingUuid) {
-        const { data, error } = await supabase
-          .from('app_users')
-          .update(payload)
-          .eq('id', user.id)
-          .select('*')
-          .single();
+      const query = isExistingUuid
+        ? supabase.from('app_users').update(payload).eq('id', user.id).select('*').single()
+        : supabase.from('app_users').insert(payload).select('*').single();
 
-        if (error) {
-          console.error('Error al actualizar usuario en Supabase:', error.message || error);
-          return null;
-        }
+      const { data, error } = await query;
 
-        return {
-          id: data.id,
-          authUserId: data.auth_user_id || undefined,
-          dni: data.dni,
-          name: data.name,
-          email: data.email,
-          phone: data.phone || undefined,
-          address: data.address || undefined,
-          profileId: data.profile_id || undefined,
-          profileName: data.profile_name || undefined,
-          role: data.role || 'caja',
-          assignedRoleIds: data.assigned_role_ids || [],
-          isSuperAdmin: Boolean(data.is_superadmin),
-          mustChangePassword: Boolean(data.must_change_password),
-          status: (data.status as 'Activo' | 'Inactivo') || 'Activo',
-          lastAccess: data.last_access || undefined,
-          customPermissions: data.custom_permissions || undefined,
-          extraModulePermissions: data.extra_module_permissions || undefined,
-        };
-      } else {
-        const { data, error } = await supabase
-          .from('app_users')
-          .insert(payload)
-          .select('*')
-          .single();
-
-        if (error) {
-          console.error('Error al insertar usuario en Supabase:', error.message || error);
-          return null;
-        }
-
-        return {
-          id: data.id,
-          authUserId: data.auth_user_id || undefined,
-          dni: data.dni,
-          name: data.name,
-          email: data.email,
-          phone: data.phone || undefined,
-          address: data.address || undefined,
-          profileId: data.profile_id || undefined,
-          profileName: data.profile_name || undefined,
-          role: data.role || 'caja',
-          assignedRoleIds: data.assigned_role_ids || [],
-          isSuperAdmin: Boolean(data.is_superadmin),
-          mustChangePassword: Boolean(data.must_change_password),
-          status: (data.status as 'Activo' | 'Inactivo') || 'Activo',
-          lastAccess: data.last_access || undefined,
-          customPermissions: data.custom_permissions || undefined,
-          extraModulePermissions: data.extra_module_permissions || undefined,
-        };
+      if (error || !data) {
+        console.error('Error al guardar usuario en Supabase:', error?.message || error);
+        return null;
       }
+
+      // Sincronizar centros asignados (N:M) si se especificaron
+      let finalCenterIds = user.assignedCenterIds || [];
+      if (Array.isArray(user.assignedCenterIds)) {
+        await centersService.setUserCenters(data.id, user.assignedCenterIds);
+      } else {
+        finalCenterIds = await centersService.getUserCenterIds(data.id);
+      }
+
+      return mapUserRow(data, finalCenterIds);
     } catch (err) {
       console.error('Exception al guardar usuario:', err);
       return null;

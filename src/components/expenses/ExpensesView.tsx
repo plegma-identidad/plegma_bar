@@ -8,6 +8,7 @@ import {
   OperativeCashBox,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useCenters } from '../../context/CenterContext';
 import { expensesService } from '../../services/expensesService';
 import { ExpenseModal } from './ExpenseModal';
 import { ExpenseEditModal } from './ExpenseEditModal';
@@ -48,6 +49,7 @@ export const ExpensesView: React.FC = () => {
     recordCashMovement,
     showToast,
   } = useApp();
+  const { activeCenterId } = useCenters();
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -123,10 +125,10 @@ export const ExpensesView: React.FC = () => {
     init();
   }, []);
 
-  // Recargar al cambiar filtros clave
+  // Recargar al cambiar filtros clave o concesión activa
   useEffect(() => {
     loadExpenses();
-  }, [startDate, endDate, selectedProviderId, selectedOrigin, selectedStatus, selectedCashBoxId]);
+  }, [startDate, endDate, selectedProviderId, selectedOrigin, selectedStatus, selectedCashBoxId, activeCenterId]);
 
   // Manejo de búsqueda con debounce manual
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

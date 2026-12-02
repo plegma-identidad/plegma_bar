@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { isAppModuleKey } from '../data/appModules';
+import { CenterSwitcherDropdown } from './centers/CenterSwitcherDropdown';
 import {
   Kanban,
   Package,
@@ -31,6 +32,9 @@ import {
   Flame,
   LogOut,
   UserCircle2,
+  MapPin,
+  Globe,
+  Activity,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -97,6 +101,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: 'Reportes y Control',
     icon: BarChart3,
     items: [
+      { id: 'monitor_multicentro', label: 'Monitor Multi-Centro', description: 'Comparativo gerencial de concesiones y marcaciones', icon: Activity },
       { id: 'dashboard', label: 'Dashboard Compras', description: 'KPIs de compras, variaciones & análisis', icon: TrendingUp },
       { id: 'audit', label: 'Auditoría & Trazabilidad', description: 'Log de actividades & eventos del sistema', icon: ShieldCheck },
     ],
@@ -120,6 +125,7 @@ const NAV_SECTIONS: NavSection[] = [
       { id: 'maestros-clientes', label: 'Clientes', description: 'Cuentas Corrientes & Ventas', icon: Users },
       { id: 'maestros-proveedores', label: 'Proveedores', description: 'Fichas Comerciales & Rubros', icon: Building2 },
       { id: 'maestros-usuarios', label: 'Usuarios y Roles', description: 'Gestión & Matriz de Permisos', icon: ShieldCheck },
+      { id: 'maestros-centros', label: 'Razón Social & Concesiones', description: 'Razón social madre & sucursales', icon: MapPin },
       { id: 'maestros-depositos', label: 'Depósitos y Almacenes', description: 'Puntos de acopio & ubicaciones', icon: Building },
       { id: 'maestros-cuentas', label: 'Caja y Cuentas Bancarias', description: 'Cuentas operativas & saldos', icon: CreditCard },
       { id: 'maestros-branding', label: 'Configuración de Marca', description: 'Colores, logos & UI Sandbox', icon: Palette },
@@ -404,6 +410,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Bottom Sidebar Footer Actions */}
         <div className="space-y-2.5 pt-4 border-t border-slate-800/80 mt-6">
 
+          {/* Active Concession / Center Selector */}
+          <CenterSwitcherDropdown placement="sidebar" collapsed={isSidebarCollapsed} />
+
           {/* Authenticated User Info */}
           <div
             className={`flex items-center ${
@@ -459,47 +468,101 @@ export const Navbar: React.FC<NavbarProps> = ({
     );
   }
 
-  // TOPBAR NAVIGATION MODE WITH GROUPED SECTIONS & DROPDOWNS
+  // TOPBAR NAVIGATION MODE — 2-TIER RESPONSIVE HEADER (Zero overlap at any zoom level)
   return (
     <header
       style={menuContainerStyle}
       className="hidden md:block border-b border-slate-800 sticky top-0 z-50 shadow-md transition-colors"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-4">
+      {/* TIER 1: Brand + Concession Switcher + User + Actions */}
+      <div className="w-full max-w-[1600px] mx-auto px-4 lg:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
           {/* Logo & Brand Left */}
           <div className="flex items-center gap-3 shrink-0">
             {branding?.logoUrl ? (
               <img
                 src={branding.logoUrl}
                 alt="Logo"
-                className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/20 shadow-md"
+                className="w-9 h-9 rounded-xl object-cover shrink-0 border border-white/20 shadow-md"
               />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center font-bold text-white shadow-lg shadow-orange-500/20 shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center font-bold text-white shadow-lg shadow-orange-500/20 shrink-0">
                 <Store className="w-5 h-5" strokeWidth={strokeWidth} />
               </div>
             )}
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-lg tracking-tight leading-none" style={{ color: branding?.menuTextHex || '#ffffff' }}>
-                  PLEGMA Gastro
-                </h1>
-              </div>
-              <p className="text-xs opacity-75 font-medium">
+            <div className="min-w-0">
+              <h1
+                className="font-bold text-base tracking-tight leading-none whitespace-nowrap"
+                style={{ color: branding?.menuTextHex || '#ffffff' }}
+              >
+                PLEGMA Gastro
+              </h1>
+              <p className="text-[11px] opacity-70 font-medium whitespace-nowrap mt-0.5 hidden sm:block">
                 Abastecimiento, Compras & Stock
               </p>
             </div>
           </div>
 
-          {/* Top Main Section Tabs (Desktop view) */}
-          <div className="hidden md:flex items-center gap-1.5 relative">
-            {visibleSections.map((section) => {
+          {/* Actions Right (Concesión, Usuario, Cerrar sesión, Reset) */}
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+            {/* Active Concession Selector / Badge */}
+            <CenterSwitcherDropdown placement="topbar" />
+
+            {/* Authenticated User Pill */}
+            <div
+              className="flex items-center gap-2 bg-slate-800/90 px-2.5 py-1.5 rounded-xl border border-slate-700 max-w-[200px]"
+              title={`${displayUserName} — ${displayProfileLabel}`}
+            >
+              <UserCircle2 className="w-4 h-4 text-[#e84b73] shrink-0" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[11px] font-bold text-white truncate">
+                  {displayUserName}
+                </p>
+                <p className="text-[9px] text-amber-300 font-semibold truncate">
+                  {displayProfileLabel}
+                </p>
+              </div>
+            </div>
+
+            {/* Logout Button */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-bold transition disabled:opacity-60 cursor-pointer"
+              title="Cerrar sesión"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">{isLoggingOut ? 'Saliendo...' : 'Salir'}</span>
+            </button>
+
+            {/* Reset Button */}
+            <button
+              onClick={() => {
+                if (window.confirm('¿Reiniciar todos los datos a la configuración inicial del sistema?')) {
+                  resetToDefaults();
+                }
+              }}
+              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition cursor-pointer"
+              title="Restablecer datos de prueba"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* TIER 2: Main Module Navigation Tabs (wraps cleanly on zoom, never overlaps) */}
+      <div className="border-t border-white/10 bg-black/15">
+        <div className="w-full max-w-[1600px] mx-auto px-4 lg:px-6">
+          <div className="flex flex-wrap items-center gap-1.5 py-1.5 relative">
+            {visibleSections.map((section, idx) => {
               const SectionIcon = section.icon;
               const isSectionActive =
                 section.id === currentTab ||
                 section.items.some((item) => item.id === effectiveTab || item.id === currentTab);
               const isDropdownOpen = activeDropdown === section.id;
+              const alignRight = idx >= visibleSections.length - 1;
 
               return (
                 <div key={section.id} className="relative">
@@ -516,10 +579,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                       if (section.items.length > 1) setActiveDropdown(section.id);
                     }}
                     style={getNavItemStyle(isSectionActive)}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer ${
                       isSectionActive
-                        ? 'shadow-md shadow-black/10'
-                        : 'hover:opacity-80'
+                        ? 'shadow-md shadow-black/15'
+                        : 'hover:opacity-85'
                     }`}
                   >
                     <SectionIcon className="w-4 h-4 shrink-0" style={{ color: getNavIconColor(isSectionActive) }} strokeWidth={strokeWidth} />
@@ -527,7 +590,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {section.items.length > 1 && (
                       <ChevronDown
                         style={{ color: getNavIconColor(isSectionActive) }}
-                        className={`w-3.5 h-3.5 transition-transform ${
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform ${
                           isDropdownOpen ? 'rotate-180' : ''
                         }`}
                       />
@@ -538,7 +601,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {section.items.length > 1 && isDropdownOpen && (
                     <div
                       onMouseLeave={() => setActiveDropdown(null)}
-                      className="absolute left-0 mt-1 w-64 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2 z-60 animate-fadeIn space-y-1"
+                      className={`absolute ${alignRight ? 'right-0' : 'left-0'} mt-1 w-64 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2 z-60 animate-fadeIn space-y-1`}
                     >
                       {section.items.map((item) => {
                         const ItemIcon = item.icon;
@@ -578,66 +641,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               );
             })}
-          </div>
-
-          {/* Toggle Chevron / Hamburger for Mobile */}
-          <div className="flex md:hidden items-center justify-center">
-            <button
-              onClick={() => setIsTopNavCollapsed(!isTopNavCollapsed)}
-              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-amber-400 hover:text-white transition border border-slate-700/60 shadow-md shrink-0"
-              title={isTopNavCollapsed ? "Desplegar menú de módulos" : "Ocultar menú"}
-            >
-              <ChevronDown
-                className={`w-4 h-4 transition-transform duration-300 ${
-                  !isTopNavCollapsed ? 'rotate-180 text-amber-300' : ''
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Actions Right (Usuario, Cerrar sesión, Reset) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-            {/* Authenticated User Pill */}
-            <div
-              className="flex items-center gap-1.5 bg-slate-800/90 px-2.5 py-1 rounded-lg border border-slate-700 max-w-[140px] sm:max-w-[200px]"
-              title={`${displayUserName} — ${displayProfileLabel}`}
-            >
-              <UserCircle2 className="w-4 h-4 text-[#e84b73] shrink-0" />
-              <div className="min-w-0 leading-tight">
-                <p className="text-[11px] font-bold text-white truncate">
-                  {displayUserName}
-                </p>
-                <p className="text-[9px] text-amber-300 font-semibold truncate hidden sm:block">
-                  {displayProfileLabel}
-                </p>
-              </div>
-            </div>
-
-            {/* Logout Button */}
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="flex items-center gap-1.5 px-2 py-1.5 sm:px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-semibold transition disabled:opacity-60 cursor-pointer"
-              title="Cerrar sesión"
-            >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden lg:inline">{isLoggingOut ? 'Saliendo...' : 'Salir'}</span>
-            </button>
-
-            {/* Reset Button */}
-            <button
-              onClick={() => {
-                if (window.confirm('¿Reiniciar todos los datos a la configuración inicial del sistema?')) {
-                  resetToDefaults();
-                }
-              }}
-              className="p-1.5 sm:p-2 rounded-lg bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition"
-              title="Restablecer datos de prueba"
-            >
-              <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
           </div>
         </div>
       </div>

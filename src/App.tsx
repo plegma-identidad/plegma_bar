@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Eye, Loader2, LogOut, ShieldAlert } from 'lucide-react';
+import { Eye, Globe, Loader2, LogOut, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { CenterProvider, useCenters } from './context/CenterContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginView } from './components/LoginView';
 import { PasswordChangeView } from './components/PasswordChangeView';
-import { isAppModuleKey } from './data/appModules';
+import { CenterSelectorView } from './components/CenterSelectorView';
+import { MultiCenterMonitorView } from './components/centers/MultiCenterMonitorView';
+import { getModuleCenterScope, isAppModuleKey } from './data/appModules';
 import plegmaLogo from './assets/logo-plegma.png';
 import { Navbar } from './components/Navbar';
 import { KanbanBoard } from './components/KanbanBoard';
@@ -45,10 +48,14 @@ import { AppModuleKey, Provider, Order, StockCount } from './types';
 function MainLayout() {
   const { providers, orders, branding, setActiveModuleKey, showToast } = useApp();
   const { appUser, canViewModule, getModuleAccess, firstAccessibleModule, refreshProfile, logout } = useAuth();
+  const { isConsolidatedView, accessibleCenters, activeCenterId, activeModuleCenterScope, setActiveModuleCenterScope } = useCenters();
   const isMobile = useIsMobile(768);
   const isSidebar = branding?.navigationStyle === 'sidebar';
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
+    if (activeCenterId === 'ALL' && canViewModule('monitor_multicentro')) {
+      return 'monitor_multicentro';
+    }
     if (window.innerWidth < 768) return 'mobile_home';
     return firstAccessibleModule || 'kanban';
   });
@@ -65,7 +72,7 @@ function MainLayout() {
   const [editingProvider, setEditingProvider] = useState<Provider | null | 'new'>(null);
 
   const [maestrosSubTab, setMaestrosSubTab] = useState<
-    'clientes' | 'proveedores' | 'usuarios' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null
+    'clientes' | 'proveedores' | 'usuarios' | 'centros' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null
   >(null);
 
   const [rrhhSubTab, setRrhhSubTab] = useState<
@@ -124,10 +131,11 @@ function MainLayout() {
   const activeModuleKey = resolveCurrentModuleKey();
   const activeModuleLevel = activeModuleKey ? getModuleAccess(activeModuleKey) : null;
 
-  // Sincronizar módulo activo con AppContext para que hasPermission() respete Ver / Crear / Ver y Editar
+  // Sincronizar módulo activo con AppContext y con CenterContext (para habilitar/ocultar "Todas las Concesiones")
   useEffect(() => {
     setActiveModuleKey(activeModuleKey);
-  }, [activeModuleKey, setActiveModuleKey]);
+    setActiveModuleCenterScope(getModuleCenterScope(activeModuleKey));
+  }, [activeModuleKey, setActiveModuleKey, setActiveModuleCenterScope]);
 
   // Redirigir automáticamente si la vista actual no está habilitada para el perfil del usuario
   useEffect(() => {
@@ -143,6 +151,7 @@ function MainLayout() {
           'maestros-clientes',
           'maestros-proveedores',
           'maestros-usuarios',
+          'maestros-centros',
           'maestros-depositos',
           'maestros-cuentas',
           'maestros-branding',
@@ -223,6 +232,26 @@ function MainLayout() {
 
       {/* Main Container View Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden pb-20 md:pb-6 print:hidden">
+        {/* Banner Vista Consolidada Multi-Centro */}
+        {isConsolidatedView && (
+          <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-xs font-medium shadow-xs">
+            <Globe className="w-4 h-4 text-[#ff7096] shrink-0" />
+            <span>
+              <strong className="text-white">Vista Consolidada ({accessibleCenters.length} concesiones):</strong> estás visualizando métricas consolidadas de toda la razón social.
+            </span>
+          </div>
+        )}
+
+        {/* Banner Catálogo Compartido en módulos globales */}
+        {!isConsolidatedView && activeModuleCenterScope === 'global' && accessibleCenters.length > 1 && (
+          <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-medium">
+            <Globe className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>Catálogo compartido (Razón Social):</strong> los cambios que realices en esta pantalla aplican a todas las concesiones.
+            </span>
+          </div>
+        )}
+
         {/* Banner Solo Lectura cuando el permiso efectivo de la vista es 'view' */}
         {activeModuleLevel === 'view' && (
           <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
@@ -337,6 +366,12 @@ function MainLayout() {
           <KitchenDisplayView onNavigateToPos={() => setCurrentTab('ventas_pedidos')} />
         )}
 
+        {currentTab === 'monitor_multicentro' && (
+          <MultiCenterMonitorView
+            onEnterCenter={(_centerId, targetTab) => handleNavigateTab(targetTab || 'kanban')}
+          />
+        )}
+
         {currentTab === 'dashboard' && <PurchasingDashboard />}
 
         {currentTab === 'audit' && <AuditLogModal />}
@@ -435,6 +470,46 @@ function MainLayout() {
   );
 }
 
+function CenterGate() {
+  const { isLoadingCenters, needsCenterSelection, accessibleCenters } = useCenters();
+
+  if (isLoadingCenters) {
+    return (
+      <div className="min-h-screen w-full bg-[#f8fafc] flex flex-col items-center justify-center gap-5 px-4">
+        <img
+          src={plegmaLogo}
+          alt="PLEGMA"
+          className="h-14 w-auto object-contain select-none"
+          draggable={false}
+        />
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin text-[#e84b73]" />
+          <span>Cargando concesiones...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsCenterSelection || accessibleCenters.length === 0) {
+    return <CenterSelectorView />;
+  }
+
+  return (
+    <motion.div
+      key="auth-app"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.35, ease: 'easeOut' }}
+      className="min-h-screen w-full"
+    >
+      <AppProvider>
+        <MainLayout />
+      </AppProvider>
+    </motion.div>
+  );
+}
+
 function AuthGate() {
   const { session, appUser, isInitializing, isPasswordRecovery } = useAuth();
 
@@ -468,18 +543,9 @@ function AuthGate() {
           mode={isPasswordRecovery ? 'recovery' : 'first-login'}
         />
       ) : (
-        <motion.div
-          key="auth-app"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.35, ease: 'easeOut' }}
-          className="min-h-screen w-full"
-        >
-          <AppProvider>
-            <MainLayout />
-          </AppProvider>
-        </motion.div>
+        <CenterProvider key="auth-centers">
+          <CenterGate />
+        </CenterProvider>
       )}
     </AnimatePresence>
   );

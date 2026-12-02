@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { MasterCashBox, OperativeCashBox, CashShift, CashLine, CashMovement } from '../types';
 
 export const cashService = {
@@ -7,10 +8,11 @@ export const cashService = {
   // ----------------------------------------------------
   async getOperativeCashBoxes(): Promise<OperativeCashBox[]> {
     try {
-      const { data, error } = await supabase
-        .from('operative_cash_boxes')
-        .select('*')
-        .order('sort_order', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('operative_cash_boxes')
+          .select('*')
+      ).order('sort_order', { ascending: true });
 
       if (error) {
         console.error('Error al obtener cajas operativas desde Supabase:', error);
@@ -70,6 +72,7 @@ export const cashService = {
           sortOrder: Number(data.sort_order) || 1,
         };
       } else {
+        payload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('operative_cash_boxes')
           .insert(payload)
@@ -137,10 +140,11 @@ export const cashService = {
   // ----------------------------------------------------
   async getMasterCashBoxes(): Promise<MasterCashBox[]> {
     try {
-      const { data, error } = await supabase
-        .from('master_cash_boxes')
-        .select('*')
-        .order('created_at', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('master_cash_boxes')
+          .select('*')
+      ).order('created_at', { ascending: true });
 
       if (error) {
         console.error('Error al obtener cajas maestras desde Supabase:', error);
@@ -199,6 +203,7 @@ export const cashService = {
           active: data.active ?? true,
         };
       } else {
+        payload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('master_cash_boxes')
           .insert(payload)
@@ -284,10 +289,11 @@ export const cashService = {
   // ----------------------------------------------------
   async getShifts(): Promise<CashShift[]> {
     try {
-      const { data, error } = await supabase
-        .from('cash_shifts')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('cash_shifts')
+          .select('*')
+      ).order('created_at', { ascending: false });
 
       if (error) {
         console.error('Error al obtener cajas de turno desde Supabase:', error);
@@ -360,6 +366,7 @@ export const cashService = {
           createdAt: data.created_at,
         };
       } else {
+        payload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('cash_shifts')
           .insert(payload)
@@ -388,10 +395,11 @@ export const cashService = {
   // ----------------------------------------------------
   async getLines(): Promise<CashLine[]> {
     try {
-      const { data, error } = await supabase
-        .from('cash_lines')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('cash_lines')
+          .select('*')
+      ).order('created_at', { ascending: false });
 
       if (error) {
         console.error('Error al obtener líneas de caja desde Supabase:', error);
@@ -469,6 +477,7 @@ export const cashService = {
 
         return { ...line, id: data.id };
       } else {
+        payload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('cash_lines')
           .insert(payload)
@@ -493,10 +502,11 @@ export const cashService = {
   // ----------------------------------------------------
   async getMovements(): Promise<CashMovement[]> {
     try {
-      const { data, error } = await supabase
-        .from('cash_movements')
-        .select('*')
-        .order('date_time', { ascending: false });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('cash_movements')
+          .select('*')
+      ).order('date_time', { ascending: false });
 
       if (error) {
         console.error('Error al obtener movimientos de caja desde Supabase:', error);
@@ -565,6 +575,7 @@ export const cashService = {
         notes: movement.notes || null,
         target_line_id: isValidTargetLineUuid ? movement.targetLineId : null,
         target_master_box_id: isValidTargetMasterUuid ? movement.targetMasterBoxId : null,
+        center_id: getWriteCenterId(),
       };
 
       const { data, error } = await supabase

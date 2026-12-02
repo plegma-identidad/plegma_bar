@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useAuth } from './AuthContext';
+import { useCenters } from './CenterContext';
 import {
   Provider,
   Item,
@@ -24,6 +25,7 @@ import {
   EmployeeAdvance,
   Payrun,
   PayrunEmployeeDetail,
+  PayrunEmployeeCenterBreakdown,
   PayrunDeduction,
   ToastType,
   ToastNotification,
@@ -199,6 +201,7 @@ interface AppContextType {
   specialHoursPercentage: number;
   updateSpecialHoursPercentage: (percentage: number) => void;
   clockRecords: ClockRecord[];
+  allClockRecords: ClockRecord[];
   clockIn: (dni: string) => { success: boolean; message: string; record?: ClockRecord };
   clockOut: (dni: string) => { success: boolean; message: string; record?: ClockRecord };
   correctClockRecord: (id: string, checkIn: string, checkOut: string, reason: string) => void;
@@ -413,6 +416,27 @@ const getLocalDateString = () => {
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { appUser, getModuleAccess, canEditModule } = useAuth();
+  const { activeCenterId, activeCenter, defaultCenterId, allCenters } = useCenters();
+
+  const matchesActiveCenter = (recordCenterId?: string): boolean => {
+    if (!activeCenterId || activeCenterId === 'ALL') return true;
+    const effectiveRecordCenter = recordCenterId || defaultCenterId || undefined;
+    return effectiveRecordCenter === activeCenterId;
+  };
+
+  const getEffectiveCenterMeta = () => {
+    const cid =
+      activeCenter?.id ||
+      (activeCenterId && activeCenterId !== 'ALL' ? activeCenterId : null) ||
+      defaultCenterId ||
+      undefined;
+    const cname =
+      activeCenter?.name ||
+      allCenters.find((c) => c.id === cid)?.name ||
+      allCenters.find((c) => c.isDefault)?.name ||
+      'Casa Central';
+    return { centerId: cid, centerName: cname };
+  };
   const [userRole, setUserRole] = useState<UserRole>(appUser?.role || 'admin');
   const [activeUserId, setActiveUserId] = useState<string>(appUser?.id || '');
   const [activeModuleKey, setActiveModuleKey] = useState<AppModuleKey | null>(null);
@@ -430,8 +454,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [clients, setClients] = useState<Client[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [providerItems, setProviderItems] = useState<ProviderItemRelation[]>([]);
-  const [orders, setOrders] = useState<Order[]>(() => purchaseOrdersService.getAllLocal());
-  const [stockCounts, setStockCounts] = useState<StockCount[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [allStockCounts, setAllStockCounts] = useState<StockCount[]>([]);
+  const stockCounts = allStockCounts.filter((c) => matchesActiveCenter(c.centerId));
   const [receptionHours, setReceptionHours] = useState<ReceptionHoursConfig>(INITIAL_RECEPTION_HOURS);
   const [priceHistory, setPriceHistory] = useState<PriceHistoryEntry[]>(INITIAL_PRICE_HISTORY);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
@@ -586,11 +611,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           { id: 'pwh-5', name: 'Barra', active: true },
           { id: 'pwh-6', name: 'Almacén General', active: true },
         ]);
+        const scopedClients =
+          activeCenterId && activeCenterId !== 'ALL'
+            ? fetchedClients.filter(
+                (c) => c.allCenters !== false || (c.assignedCenterIds || []).includes(activeCenterId)
+              )
+            : fetchedClients;
+
+        const scopedEmployees =
+          activeCenterId && activeCenterId !== 'ALL'
+            ? fetchedEmps.filter(
+                (e) => e.allCenters !== false || (e.assignedCenterIds || []).includes(activeCenterId)
+              )
+            : fetchedEmps;
+
         setProviders(provs);
         setItems(fetchedItems);
         setProviderItems(fetchedRelations);
-        setClients(fetchedClients);
-        setEmployees(fetchedEmps);
+        setClients(scopedClients);
+        setEmployees(scopedEmployees);
         setUsers(fetchedUsers);
         setSaleOrders(fetchedSaleOrders);
         setMasterCashBoxes(fetchedMasterBoxes);
@@ -611,8 +650,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     };
 
-    fetchInitialDataFromSupabase();
-  }, []);
+    if (activeCenterId) {
+      fetchInitialDataFromSupabase();
+    }
+  }, [activeCenterId]);
 
   const saveItemCategories = async (action: React.SetStateAction<ConfigOption[]>) => {
     const prev = itemCategories;
@@ -988,7 +1029,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) { }
   };
 
-  const [clockRecords, setClockRecords] = useState<ClockRecord[]>(() => {
+  const [allClockRecords, setAllClockRecords] = useState<ClockRecord[]>(() => {
     try {
       const saved = localStorage.getItem('plegma_clock_records');
       if (saved) return JSON.parse(saved);
@@ -996,11 +1037,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return INITIAL_CLOCK_RECORDS;
   });
 
+  const clockRecords = allClockRecords.filter((r) => matchesActiveCenter(r.centerId));
+
   useEffect(() => {
     try {
-      localStorage.setItem('plegma_clock_records', JSON.stringify(clockRecords));
+      localStorage.setItem('plegma_clock_records', JSON.stringify(allClockRecords));
     } catch (e) { }
-  }, [clockRecords]);
+  }, [allClockRecords]);
 
   const clockIn = (dni: string) => {
     const cleanDni = dni.trim();
@@ -1015,18 +1058,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: `El empleado ${emp.name} no tiene habilitada la marcación de horas.` };
     }
 
-    const openRecord = clockRecords.find(
+    const openRecord = allClockRecords.find(
       (r) => r.dni === cleanDni && r.state === 'Abierta'
     );
     if (openRecord) {
+      const openWhere = openRecord.centerName ? ` en ${openRecord.centerName}` : '';
       return {
         success: false,
-        message: `El empleado ${emp.name} ya posee una marcación ABIERTA desde las ${openRecord.checkIn.substring(11)}. Registre la salida primero.`,
+        message: `El empleado ${emp.name} ya posee una marcación ABIERTA${openWhere} desde las ${openRecord.checkIn.substring(11)}. Registre la salida primero.`,
         record: openRecord,
       };
     }
 
     const nowStr = getLocalDatetimeString();
+    const centerMeta = getEffectiveCenterMeta();
     const newRecord: ClockRecord = {
       id: 'clk-' + Date.now(),
       employeeId: emp.id,
@@ -1035,12 +1080,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       checkIn: nowStr,
       hourlyRate: emp.hourlyRate || 0,
       state: 'Abierta',
+      centerId: centerMeta.centerId,
+      centerName: centerMeta.centerName,
     };
 
-    setClockRecords((prev) => [newRecord, ...prev]);
+    setAllClockRecords((prev) => [newRecord, ...prev]);
     return {
       success: true,
-      message: `Entrada registrada exitosamente para ${emp.name} a las ${nowStr.substring(11)}.`,
+      message: `Entrada registrada en ${centerMeta.centerName} para ${emp.name} a las ${nowStr.substring(11)}.`,
       record: newRecord,
     };
   };
@@ -1052,9 +1099,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: `No se encontró ningún empleado registrado con el DNI ${cleanDni}.` };
     }
 
-    const openRecord = clockRecords.find(
-      (r) => r.dni === cleanDni && r.state === 'Abierta'
-    );
+    const openRecord =
+      clockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta') ||
+      allClockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta');
     if (!openRecord) {
       return {
         success: false,
@@ -1078,7 +1125,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       state: 'Cerrada',
     };
 
-    setClockRecords((prev) =>
+    setAllClockRecords((prev) =>
       prev.map((r) => (r.id === openRecord.id ? updatedRecord : r))
     );
 
@@ -1090,7 +1137,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const correctClockRecord = (id: string, checkIn: string, checkOut: string, reason: string) => {
-    setClockRecords((prev) =>
+    setAllClockRecords((prev) =>
       prev.map((r) => {
         if (r.id !== id) return r;
 
@@ -1121,7 +1168,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const voidClockRecord = (id: string, reason: string) => {
-    setClockRecords((prev) =>
+    setAllClockRecords((prev) =>
       prev.map((r) =>
         r.id === id
           ? {
@@ -1137,7 +1184,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const deleteClockRecord = (id: string) => {
-    setClockRecords((prev) => prev.filter((r) => r.id !== id));
+    setAllClockRecords((prev) => prev.filter((r) => r.id !== id));
   };
 
   const [employeeConsumptions, setEmployeeConsumptions] = useState<EmployeeConsumption[]>([]);
@@ -1148,7 +1195,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setEmployeeConsumptions((prev) => [finalEc, ...prev]);
   };
 
-  const [employeeAdvances, setEmployeeAdvances] = useState<EmployeeAdvance[]>(() => {
+  const [allEmployeeAdvances, setAllEmployeeAdvances] = useState<EmployeeAdvance[]>(() => {
     try {
       const saved = localStorage.getItem('plegma_employee_advances');
       if (saved) return JSON.parse(saved);
@@ -1156,26 +1203,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return INITIAL_EMPLOYEE_ADVANCES;
   });
 
+  const employeeAdvances = allEmployeeAdvances.filter((a) => matchesActiveCenter(a.centerId));
+
   useEffect(() => {
     try {
-      localStorage.setItem('plegma_employee_advances', JSON.stringify(employeeAdvances));
+      localStorage.setItem('plegma_employee_advances', JSON.stringify(allEmployeeAdvances));
     } catch (e) { }
-  }, [employeeAdvances]);
+  }, [allEmployeeAdvances]);
 
   const addOrUpdateAdvance = (adv: EmployeeAdvance) => {
-    setEmployeeAdvances((prev) => {
-      const idx = prev.findIndex((a) => a.id === adv.id);
+    const centerMeta = getEffectiveCenterMeta();
+    const stampedAdv: EmployeeAdvance = {
+      ...adv,
+      centerId: adv.centerId || centerMeta.centerId,
+      centerName: adv.centerName || centerMeta.centerName,
+    };
+    setAllEmployeeAdvances((prev) => {
+      const idx = prev.findIndex((a) => a.id === stampedAdv.id);
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx] = adv;
+        copy[idx] = stampedAdv;
         return copy;
       }
-      return [adv, ...prev];
+      return [stampedAdv, ...prev];
     });
   };
 
   const voidAdvance = (advanceId: string) => {
-    setEmployeeAdvances((prev) =>
+    setAllEmployeeAdvances((prev) =>
       prev.map((a) => (a.id === advanceId ? { ...a, status: 'Anulado', pendingBalance: 0 } : a))
     );
   };
@@ -1292,8 +1347,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: 'No hay empleados activos en la nómina.' };
     }
 
+    const sourceClockRecords = activeCenterId === 'ALL' ? allClockRecords : clockRecords;
+    const sourceAdvances = activeCenterId === 'ALL' ? allEmployeeAdvances : employeeAdvances;
+    const defaultCenterName =
+      allCenters.find((c) => c.id === defaultCenterId)?.name || 'Casa Central';
+
     const details: PayrunEmployeeDetail[] = activeEmps.map((emp) => {
-      const empClocks = clockRecords.filter(
+      const empClocks = sourceClockRecords.filter(
         (c) =>
           c.employeeId === emp.id &&
           c.state !== 'Anulada' &&
@@ -1308,6 +1368,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       const hourlyRate = emp.hourlyRate || 3000;
       const grossAmount = Number((totalHoursDecimal * hourlyRate).toFixed(2));
+
+      // Desglose por concesión donde fichó el empleado
+      const breakdownMap = new Map<string, PayrunEmployeeCenterBreakdown>();
+      empClocks.forEach((c) => {
+        const cid = c.centerId || defaultCenterId || 'default';
+        const cname =
+          c.centerName ||
+          allCenters.find((center) => center.id === cid)?.name ||
+          defaultCenterName;
+        const prev = breakdownMap.get(cid) || {
+          centerId: cid,
+          centerName: cname,
+          hoursDecimal: 0,
+          shiftsCount: 0,
+          grossAmount: 0,
+        };
+        const h = Number(c.hoursWorked || 0);
+        prev.hoursDecimal = Number((prev.hoursDecimal + h).toFixed(2));
+        prev.shiftsCount += 1;
+        prev.grossAmount = Number((prev.grossAmount + h * (c.hourlyRate || hourlyRate)).toFixed(2));
+        breakdownMap.set(cid, prev);
+      });
+      const centerBreakdown = Array.from(breakdownMap.values());
 
       const deductions: PayrunDeduction[] = [];
 
@@ -1324,7 +1407,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
       });
 
-      const empAdvances = employeeAdvances.filter(
+      const empAdvances = sourceAdvances.filter(
         (a) => a.employeeId === emp.id && (a.status === 'Pendiente' || a.status === 'En descuento')
       );
       empAdvances.forEach((adv) => {
@@ -1361,6 +1444,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         paidAmount: 0,
         pendingAmount: netAmount,
         status: 'Pendiente',
+        centerBreakdown,
       };
     });
 
@@ -2168,23 +2252,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // ----------------------------------------------------
-  // RESERVAS DE MESAS
+  // RESERVAS DE MESAS (AISLADAS POR CONCESIÓN)
   // ----------------------------------------------------
-  const [restaurantTables, setRestaurantTables] = useState<RestaurantTable[]>(() => {
-    try {
-      const saved = localStorage.getItem('plegma_restaurant_tables');
-      if (saved) return JSON.parse(saved);
-    } catch (e) { }
-    return INITIAL_RESTAURANT_TABLES;
-  });
+  const [restaurantTables, setRestaurantTables] = useState<RestaurantTable[]>([]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('plegma_restaurant_tables', JSON.stringify(restaurantTables));
-    } catch (e) { }
-  }, [restaurantTables]);
-
-  const [reservations, setReservations] = useState<Reservation[]>(() => {
+  const [allReservations, setAllReservations] = useState<Reservation[]>(() => {
     try {
       const saved = localStorage.getItem('plegma_reservations');
       if (saved) return JSON.parse(saved);
@@ -2192,17 +2264,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return INITIAL_RESERVATIONS;
   });
 
+  const reservations = allReservations.filter((r) => matchesActiveCenter(r.centerId));
+
   useEffect(() => {
     try {
-      localStorage.setItem('plegma_reservations', JSON.stringify(reservations));
+      localStorage.setItem('plegma_reservations', JSON.stringify(allReservations));
     } catch (e) { }
-  }, [reservations]);
+  }, [allReservations]);
 
   // [A04] Transición a Histórica: cron/effect que cambia 'Confirmada' pasadas a 'Histórica'
   useEffect(() => {
     const checkPastReservations = () => {
       const now = new Date();
-      setReservations((prev) => {
+      setAllReservations((prev) => {
         let changed = false;
         const updated = prev.map((res) => {
           if (res.status === 'Confirmada') {
@@ -2270,6 +2344,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const activeUser = users.find((u) => u.id === activeUserId);
     const nowStr = getNowStr();
+    const centerMeta = getEffectiveCenterMeta();
 
     const newRes: Reservation = {
       ...data,
@@ -2278,9 +2353,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdByUserId: activeUserId, // [A02] Auditoría de Carga
       createdByUserName: activeUser?.name || 'Usuario Autenticado',
       createdAt: nowStr, // [A03] Timestamp SYS
+      centerId: centerMeta.centerId,
+      centerName: centerMeta.centerName,
     };
 
-    setReservations((prev) => [newRes, ...prev]);
+    setAllReservations((prev) => [newRes, ...prev]);
     return { success: true, message: `Reserva para "${data.clientName}" registrada exitosamente.`, reservation: newRes };
   };
 
@@ -2328,7 +2405,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       logs: [newLogItem, ...(target.logs || [])],
     };
 
-    setReservations((prev) => prev.map((r) => (r.id === updatedRes.id ? finalRes : r)));
+    setAllReservations((prev) => prev.map((r) => (r.id === updatedRes.id ? finalRes : r)));
     return { success: true, message: `Reserva para "${updatedRes.clientName}" actualizada correctamente.` };
   };
 
@@ -2349,7 +2426,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       details: `Reserva cancelada. Motivo: ${cancelReason}`,
     };
 
-    setReservations((prev) =>
+    setAllReservations((prev) =>
       prev.map((r) =>
         r.id === reservationId
           ? {
@@ -2386,7 +2463,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       details: `Reserva confirmada OK y marcada como CUMPLIDA. Usuario: ${userName}.${okNotes ? ` Nota OK: ${okNotes}` : ''}`,
     };
 
-    setReservations((prev) =>
+    setAllReservations((prev) =>
       prev.map((r) =>
         r.id === reservationId
           ? {
@@ -2413,6 +2490,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [saleTypeConfigs, setSaleTypeConfigs] = useState<SaleTypeConfig[]>([]);
 
   useEffect(() => {
+    setRestaurantTables(
+      tableConfigs.map((t) => ({
+        id: t.id,
+        name: t.name,
+        capacity: t.capacity,
+        zone: t.siteName || 'Salón',
+        active: t.active,
+      }))
+    );
+  }, [tableConfigs]);
+
+  useEffect(() => {
+    if (!activeCenterId) return;
     posConfigService.getSites().then((data) => {
       setSiteConfigs(data);
     });
@@ -2422,7 +2512,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     posConfigService.getSaleTypes().then((data) => {
       setSaleTypeConfigs(data);
     });
-  }, []);
+  }, [activeCenterId]);
 
   // SITIOS METHODS
   const addSiteConfig = async (data: Omit<SiteConfig, 'id'>) => {
@@ -3619,22 +3709,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }));
   };
 
-  // Load from LocalStorage
+  // Load auxiliary local-only preferences from LocalStorage (never overwrite Supabase multi-center entities)
   useEffect(() => {
     try {
       localStorage.removeItem('gastronomic_erp_state_v1');
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.providers) setProviders(parsed.providers);
-        if (parsed.items) setItems(parsed.items);
-        if (parsed.providerItems) setProviderItems(parsed.providerItems);
-        if (parsed.orders) setOrders(parsed.orders);
-        if (parsed.stockCounts) setStockCounts(parsed.stockCounts);
+        if (parsed.stockCounts) setAllStockCounts(parsed.stockCounts);
         if (parsed.receptionHours) setReceptionHours(parsed.receptionHours);
         if (parsed.priceHistory) setPriceHistory(parsed.priceHistory);
-        if (parsed.expenses) setExpenses(parsed.expenses);
-        if (parsed.auditLogs) setAuditLogs(parsed.auditLogs);
       }
     } catch (e) {
       console.error('Error reading localStorage', e);
@@ -3653,7 +3737,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         items,
         providerItems,
         orders,
-        stockCounts,
+        stockCounts: allStockCounts,
         receptionHours,
         priceHistory,
         expenses,
@@ -3663,7 +3747,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) {
       console.error('Error saving localStorage', e);
     }
-  }, [providers, items, providerItems, orders, stockCounts, receptionHours, priceHistory, expenses, auditLogs]);
+  }, [providers, items, providerItems, orders, allStockCounts, receptionHours, priceHistory, expenses, auditLogs]);
 
   // Log audit helper
   const logAudit = async (action: string, entityType: AuditLog['entityType'], entityId: string, details?: string) => {
@@ -3882,28 +3966,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     logAudit('Actualizar Días de Pedido/Entrega', 'proveedor', providerId);
   };
 
-  // Save stock count
+  // Save stock count (isolated per concession)
   const saveStockCount = (count: StockCount) => {
-    setStockCounts((prev) => {
-      const existingIdx = prev.findIndex((c) => c.id === count.id);
+    const centerMeta = getEffectiveCenterMeta();
+    const stampedCount: StockCount = {
+      ...count,
+      centerId: count.centerId || centerMeta.centerId,
+      centerName: count.centerName || centerMeta.centerName,
+    };
+    setAllStockCounts((prev) => {
+      const existingIdx = prev.findIndex((c) => c.id === stampedCount.id);
       if (existingIdx >= 0) {
         const copy = [...prev];
-        copy[existingIdx] = count;
+        copy[existingIdx] = stampedCount;
         return copy;
       }
-      return [count, ...prev];
+      return [stampedCount, ...prev];
     });
 
-    // If final, update stock in items
+    // If final, update stock in items (both local state and per-center Supabase stock)
     if (count.status === 'finalizado') {
       setItems((prevItems) => {
         return prevItems.map((item) => {
           const countItem = count.items.find((ci) => ci.itemId === item.id);
           if (countItem) {
-            return {
+            const updated = {
               ...item,
               currentStock: countItem.currentStock,
             };
+            void itemsService.save(updated);
+            return updated;
           }
           return item;
         });
@@ -4009,11 +4101,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const itemTotal = rec.receivedQty * newPrice;
         receivedTotalSum += itemTotal;
 
-        return {
+        const updatedItem = {
           ...item,
           currentStock: newStock,
           currentPrice: newPrice,
         };
+        void itemsService.save(updatedItem);
+        return updatedItem;
       })
     );
 
@@ -4372,7 +4466,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setItems(INITIAL_ITEMS);
     setProviderItems(INITIAL_PROVIDER_ITEMS);
     setOrders(INITIAL_ORDERS);
-    setStockCounts([]);
+    setAllStockCounts([]);
     setReceptionHours(INITIAL_RECEPTION_HOURS);
     setPriceHistory(INITIAL_PRICE_HISTORY);
     setExpenses([]);
@@ -4415,6 +4509,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         toggleEmployeeStatus,
         addHourlyRateLog,
         clockRecords,
+        allClockRecords,
         clockIn,
         clockOut,
         correctClockRecord,

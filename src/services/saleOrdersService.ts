@@ -1,13 +1,15 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { SaleOrder, SaleOrderItem } from '../types';
 
 export const saleOrdersService = {
   async getAll(): Promise<SaleOrder[]> {
     try {
-      const { data: ordersData, error: ordersError } = await supabase
-        .from('sale_orders')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data: ordersData, error: ordersError } = await applyCenterFilter(
+        supabase
+          .from('sale_orders')
+          .select('*')
+      ).order('created_at', { ascending: false });
 
       if (ordersError) {
         console.error('Error al obtener pedidos desde Supabase:', ordersError);
@@ -144,6 +146,7 @@ export const saleOrdersService = {
         savedOrderNumber = data.order_number;
         savedCreatedAt = data.created_at;
       } else {
+        orderPayload.center_id = getWriteCenterId();
         const { data, error } = await supabase
           .from('sale_orders')
           .insert(orderPayload)

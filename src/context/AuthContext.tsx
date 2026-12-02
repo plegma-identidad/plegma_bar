@@ -180,6 +180,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = async () => {
     resolvedAuthUserIdRef.current = null;
+    try {
+      Object.keys(sessionStorage).forEach((k) => {
+        if (k.startsWith('plegma_active_center_')) {
+          sessionStorage.removeItem(k);
+        }
+      });
+    } catch {}
     await authService.signOut();
     setSession(null);
     setAuthUser(null);

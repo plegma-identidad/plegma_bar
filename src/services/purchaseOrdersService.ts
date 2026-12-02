@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { Order } from '../types';
 
 const STORAGE_KEY = 'plegma_orders';
@@ -38,81 +39,63 @@ export const purchaseOrdersService = {
    * Obtiene todas las órdenes combinando Supabase y localStorage
    */
   async getAll(): Promise<Order[]> {
-    const local = this.getAllLocal();
-
     try {
-      const { data: dbOrders, error } = await supabase
-        .from('purchase_orders')
-        .select(`
-          *,
-          items:purchase_order_items(*)
-        `)
-        .order('date', { ascending: false });
+      const { data: dbOrders, error } = await applyCenterFilter(
+        supabase
+          .from('purchase_orders')
+          .select(`
+            *,
+            items:purchase_order_items(*)
+          `)
+      ).order('date', { ascending: false });
 
       if (error) {
-        console.warn('Aviso: No se pudieron obtener purchase_orders de Supabase. Usando local.', error.message);
-        return local;
+        console.warn('Aviso: No se pudieron obtener purchase_orders de Supabase:', error.message);
+        return [];
       }
 
-      if (dbOrders && dbOrders.length > 0) {
-        const mappedOrders: Order[] = dbOrders.map((row: any) => ({
-          id: row.id,
-          orderNumber: row.order_number,
-          date: row.date,
-          providerId: row.provider_id,
-          expectedDeliveryDate: row.expected_delivery_date,
-          userId: row.user_id || 'usr-gerente',
-          userName: row.user_name || 'Usuario',
-          status: row.status,
-          generalNotes: row.general_notes || '',
-          receptionHoursSnapshot: row.reception_hours_snapshot || {
-            morningStart: '08:00',
-            morningEnd: '12:00',
-            afternoonStart: '16:00',
-            afternoonEnd: '19:00',
-          },
-          estimatedTotal: Number(row.estimated_total) || 0,
-          finalReceivedTotal: row.final_received_total != null ? Number(row.final_received_total) : undefined,
-          receptionDate: row.reception_date || undefined,
-          invoiceOrReceiptNumber: row.invoice_or_receipt_number || undefined,
-          deliveryType: row.delivery_type || undefined,
-          paymentStatus: row.payment_status || 'Pendiente de pago',
-          paidAmount: Number(row.paid_amount) || 0,
-          remainingDebt: row.remaining_debt != null ? Number(row.remaining_debt) : Number(row.estimated_total) || 0,
-          paymentMethod: row.payment_method || undefined,
-          items: (row.items || []).map((it: any) => ({
-            itemId: it.item_id,
-            itemName: it.item_name,
-            unit: it.unit,
-            suggestedQty: Number(it.suggested_qty) || 0,
-            finalQty: Number(it.final_qty) || 0,
-            receivedQty: it.received_qty != null ? Number(it.received_qty) : undefined,
-            referencePrice: Number(it.reference_price) || 0,
-            itemNotes: it.item_notes || '',
-          })),
-        }));
+      const mappedOrders: Order[] = (dbOrders || []).map((row: any) => ({
+        id: row.id,
+        orderNumber: row.order_number,
+        date: row.date,
+        providerId: row.provider_id,
+        expectedDeliveryDate: row.expected_delivery_date,
+        userId: row.user_id || 'usr-gerente',
+        userName: row.user_name || 'Usuario',
+        status: row.status,
+        generalNotes: row.general_notes || '',
+        receptionHoursSnapshot: row.reception_hours_snapshot || {
+          morningStart: '08:00',
+          morningEnd: '12:00',
+          afternoonStart: '16:00',
+          afternoonEnd: '19:00',
+        },
+        estimatedTotal: Number(row.estimated_total) || 0,
+        finalReceivedTotal: row.final_received_total != null ? Number(row.final_received_total) : undefined,
+        receptionDate: row.reception_date || undefined,
+        invoiceOrReceiptNumber: row.invoice_or_receipt_number || undefined,
+        deliveryType: row.delivery_type || undefined,
+        paymentStatus: row.payment_status || 'Pendiente de pago',
+        paidAmount: Number(row.paid_amount) || 0,
+        remainingDebt: row.remaining_debt != null ? Number(row.remaining_debt) : Number(row.estimated_total) || 0,
+        paymentMethod: row.payment_method || undefined,
+        items: (row.items || []).map((it: any) => ({
+          itemId: it.item_id,
+          itemName: it.item_name,
+          unit: it.unit,
+          suggestedQty: Number(it.suggested_qty) || 0,
+          finalQty: Number(it.final_qty) || 0,
+          receivedQty: it.received_qty != null ? Number(it.received_qty) : undefined,
+          referencePrice: Number(it.reference_price) || 0,
+          itemNotes: it.item_notes || '',
+        })),
+      }));
 
-        // Sincronizar órdenes locales que falten en Supabase
-        const localOnly = local.filter((l) => !mappedOrders.some((m) => m.id === l.id || m.orderNumber === l.orderNumber));
-        if (localOnly.length > 0) {
-          for (const loc of localOnly) {
-            await this.syncToSupabase(loc);
-          }
-        }
-        const combined = [...mappedOrders, ...localOnly];
-        this.saveAllLocal(combined);
-        return combined;
-      } else if (local.length > 0) {
-        // La tabla de Supabase está vacía pero hay pedidos locales: sincronizarlos
-        for (const loc of local) {
-          await this.syncToSupabase(loc);
-        }
-      }
+      return mappedOrders;
     } catch (err) {
       console.warn('Excepción al cargar purchase_orders de Supabase:', err);
+      return [];
     }
-
-    return local;
   },
 
   /**
@@ -145,6 +128,7 @@ export const purchaseOrdersService = {
         payment_status: order.paymentStatus,
         paid_amount: order.paidAmount || 0,
         remaining_debt: order.remainingDebt != null ? order.remainingDebt : order.estimatedTotal,
+        center_id: getWriteCenterId(),
       };
 
       if (isUUID) {

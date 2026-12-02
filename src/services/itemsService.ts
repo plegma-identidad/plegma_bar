@@ -1,43 +1,74 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getFilterCenterId, getWriteCenterId } from '../lib/centerScope';
 import { Item, ProviderItemRelation } from '../types';
 
 export const itemsService = {
   /**
-   * Obtiene todos los insumos desde Supabase ordenados por nombre.
+   * Obtiene el catálogo compartido de insumos desde Supabase y superpone el stock
+   * propio de la concesión activa desde center_item_stocks (en modo consolidado suma stock).
    */
   async getAll(): Promise<Item[]> {
-    const { data, error } = await supabase
-      .from('items')
-      .select('*')
-      .order('name', { ascending: true });
+    const [{ data, error }, stockRes] = await Promise.all([
+      supabase.from('items').select('*').order('name', { ascending: true }),
+      applyCenterFilter(supabase.from('center_item_stocks').select('*')),
+    ]);
 
     if (error) {
       console.error('Error al obtener insumos de Supabase:', error);
       return [];
     }
 
-    return (data || []).map((row) => ({
-      id: row.id,
-      code: row.code,
-      name: row.name,
-      description: row.description || '',
-      category: row.category,
-      subcategory: row.subcategory || '',
-      brand: row.brand || '',
-      storageUnit: row.storage_unit || 'un',
-      purchaseUnit: row.purchase_unit || 'un',
-      packQuantity: Number(row.pack_quantity) || 1,
-      location: row.location || 'Depósito',
-      currentStock: Number(row.current_stock) || 0,
-      minStock: Number(row.min_stock) || 0,
-      maxStock: Number(row.max_stock) || 0,
-      currentPrice: Number(row.current_price) || 0,
-      active: row.active ?? true,
-    }));
+    const filterCenterId = getFilterCenterId();
+    const stockRows = stockRes.error ? [] : stockRes.data || [];
+
+    // Construir mapa de stock por item_id para el centro activo (o suma consolidada)
+    const stockByItemId = new Map<string, { currentStock: number; minStock: number; maxStock?: number }>();
+    stockRows.forEach((sr: any) => {
+      const existing = stockByItemId.get(sr.item_id);
+      if (filterCenterId) {
+        stockByItemId.set(sr.item_id, {
+          currentStock: Number(sr.current_stock) || 0,
+          minStock: Number(sr.min_stock) || 0,
+          maxStock: sr.max_stock != null ? Number(sr.max_stock) : undefined,
+        });
+      } else {
+        stockByItemId.set(sr.item_id, {
+          currentStock: (existing?.currentStock || 0) + (Number(sr.current_stock) || 0),
+          minStock: (existing?.minStock || 0) + (Number(sr.min_stock) || 0),
+          maxStock:
+            sr.max_stock != null
+              ? (existing?.maxStock || 0) + Number(sr.max_stock)
+              : existing?.maxStock,
+        });
+      }
+    });
+
+    return (data || []).map((row) => {
+      const centerStock = stockByItemId.get(row.id);
+      return {
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        description: row.description || '',
+        category: row.category,
+        subcategory: row.subcategory || '',
+        brand: row.brand || '',
+        storageUnit: row.storage_unit || 'un',
+        purchaseUnit: row.purchase_unit || 'un',
+        packQuantity: Number(row.pack_quantity) || 1,
+        location: row.location || 'Depósito',
+        currentStock: centerStock ? centerStock.currentStock : 0,
+        minStock: centerStock ? centerStock.minStock : Number(row.min_stock) || 0,
+        maxStock:
+          centerStock?.maxStock != null ? centerStock.maxStock : Number(row.max_stock) || 0,
+        currentPrice: Number(row.current_price) || 0,
+        active: row.active ?? true,
+      };
+    });
   },
 
   /**
-   * Guarda o actualiza un insumo en Supabase.
+   * Guarda o actualiza un insumo en el catálogo compartido y actualiza su stock en la concesión activa.
    */
   async save(item: Item): Promise<Item | null> {
     const isNew = !item.id || item.id.startsWith('item-') || item.id.startsWith('ins-');
@@ -53,7 +84,6 @@ export const itemsService = {
       purchase_unit: item.purchaseUnit,
       pack_quantity: item.packQuantity,
       location: item.location,
-      current_stock: item.currentStock,
       min_stock: item.minStock,
       max_stock: item.maxStock,
       current_price: item.currentPrice,
@@ -75,6 +105,22 @@ export const itemsService = {
       return null;
     }
 
+    // Persistir stock físico aislado en center_item_stocks para la concesión activa
+    const writeCenterId = getWriteCenterId();
+    if (writeCenterId) {
+      await supabase.from('center_item_stocks').upsert(
+        {
+          center_id: writeCenterId,
+          item_id: data.id,
+          current_stock: Number(item.currentStock) || 0,
+          min_stock: Number(item.minStock) || 0,
+          max_stock: item.maxStock != null ? Number(item.maxStock) : null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'center_id,item_id' }
+      );
+    }
+
     return {
       id: data.id,
       code: data.code,
@@ -87,9 +133,9 @@ export const itemsService = {
       purchaseUnit: data.purchase_unit || 'un',
       packQuantity: Number(data.pack_quantity) || 1,
       location: data.location || 'Depósito',
-      currentStock: Number(data.current_stock) || 0,
-      minStock: Number(data.min_stock) || 0,
-      maxStock: Number(data.max_stock) || 0,
+      currentStock: Number(item.currentStock) || 0,
+      minStock: Number(item.minStock) || 0,
+      maxStock: Number(item.maxStock) || 0,
       currentPrice: Number(data.current_price) || 0,
       active: data.active ?? true,
     };

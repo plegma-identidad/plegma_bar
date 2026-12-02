@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useCenters } from '../context/CenterContext';
 import { ClockRecord, ClockState } from '../types';
 import { ClockCorrectionModal } from './ClockCorrectionModal';
 import { ClockConfirmModal } from './ClockConfirmModal';
@@ -22,13 +23,16 @@ import {
   Sparkles,
   UserCheck,
   Timer,
+  MapPin,
 } from 'lucide-react';
 
 export const ClockView: React.FC = () => {
-  const { clockRecords, employees, clockIn, clockOut, branding, showToast } = useApp();
+  const { clockRecords, allClockRecords, employees, clockIn, clockOut, branding, showToast } = useApp();
+  const { activeCenter, accessibleCenters, canUseConsolidatedView } = useCenters();
 
   // Mode: 'empleado' (Terminal Operativa) vs 'admin' (Control)
   const [viewMode, setViewMode] = useState<'empleado' | 'admin'>('empleado');
+  const [adminShowAllCenters, setAdminShowAllCenters] = useState<boolean>(false);
 
   // Form State - Vista Empleado
   const [dniInput, setDniInput] = useState('');
@@ -161,9 +165,14 @@ export const ClockView: React.FC = () => {
     }
   };
 
+  const adminSourceRecords =
+    adminShowAllCenters && (canUseConsolidatedView || accessibleCenters.length > 1)
+      ? allClockRecords
+      : clockRecords;
+
   // Export records to CSV
   const handleExportCSV = () => {
-    if (clockRecords.length === 0) {
+    if (adminSourceRecords.length === 0) {
       alert('No existen registros para exportar.');
       return;
     }
@@ -172,6 +181,7 @@ export const ClockView: React.FC = () => {
       'ID',
       'DNI',
       'Empleado',
+      'Concesion',
       'Entrada',
       'Salida',
       'Horas Trabajadas',
@@ -181,10 +191,11 @@ export const ClockView: React.FC = () => {
       'Motivo Correccion',
     ];
 
-    const rows = clockRecords.map((r) => [
+    const rows = adminSourceRecords.map((r) => [
       r.id,
       r.dni,
       `"${r.employeeName}"`,
+      `"${r.centerName || 'Casa Central'}"`,
       r.checkIn,
       r.checkOut || '',
       r.hoursWorked || 0,
@@ -208,12 +219,13 @@ export const ClockView: React.FC = () => {
   };
 
   // Filtered records for admin view
-  const filteredRecords = clockRecords.filter((r) => {
+  const filteredRecords = adminSourceRecords.filter((r) => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchDni = r.dni.toLowerCase().includes(q);
       const matchName = r.employeeName.toLowerCase().includes(q);
-      if (!matchDni && !matchName) return false;
+      const matchCenter = (r.centerName || '').toLowerCase().includes(q);
+      if (!matchDni && !matchName && !matchCenter) return false;
     }
 
     if (selectedState !== 'todas' && r.state !== selectedState) {
@@ -224,12 +236,12 @@ export const ClockView: React.FC = () => {
   });
 
   // Admin KPI calculations
-  const openCount = clockRecords.filter((r) => r.state === 'Abierta').length;
-  const closedCount = clockRecords.filter((r) => r.state === 'Cerrada' || r.state === 'Corregida').length;
-  const totalHours = clockRecords
+  const openCount = adminSourceRecords.filter((r) => r.state === 'Abierta').length;
+  const closedCount = adminSourceRecords.filter((r) => r.state === 'Cerrada' || r.state === 'Corregida').length;
+  const totalHours = adminSourceRecords
     .filter((r) => r.state !== 'Anulada')
     .reduce((sum, r) => sum + (r.hoursWorked || 0), 0);
-  const totalCostSum = clockRecords
+  const totalCostSum = adminSourceRecords
     .filter((r) => r.state !== 'Anulada')
     .reduce((sum, r) => sum + (r.totalCost || 0), 0);
 
@@ -244,6 +256,17 @@ export const ClockView: React.FC = () => {
           <span className="font-extrabold text-slate-900 text-xs block">{r.employeeName}</span>
           <span className="font-mono text-[10px] text-slate-500">DNI: {r.dni}</span>
         </div>
+      ),
+    },
+    {
+      key: 'centerName',
+      header: 'Concesión',
+      sortable: true,
+      render: (r) => (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">
+          <MapPin className="w-3 h-3 text-amber-500 shrink-0" />
+          <span>{r.centerName || 'Casa Central'}</span>
+        </span>
       ),
     },
     {
@@ -393,10 +416,18 @@ export const ClockView: React.FC = () => {
                     Ingrese su DNI para validar su identidad y registrar el ingreso de jornada.
                   </p>
                 </div>
-                <span className="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-xs flex items-center gap-1.5 shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Terminal Online</span>
-                </span>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {activeCenter && (
+                    <span className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full font-extrabold text-xs flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                      <span>{activeCenter.name}</span>
+                    </span>
+                  )}
+                  <span className="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-xs flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Terminal Online</span>
+                  </span>
+                </div>
               </div>
 
               {/* DNI Input */}
@@ -640,10 +671,26 @@ export const ClockView: React.FC = () => {
             data={filteredRecords}
             columns={columns}
             keyExtractor={(r) => r.id}
-            searchPlaceholder="Buscar por DNI o empleado..."
-            searchFilterKey={(r) => `${r.dni} ${r.employeeName}`}
+            searchPlaceholder="Buscar por DNI, empleado o concesión..."
+            searchFilterKey={(r) => `${r.dni} ${r.employeeName} ${r.centerName || ''}`}
             headerActions={
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                {(canUseConsolidatedView || accessibleCenters.length > 1) && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminShowAllCenters((prev) => !prev)}
+                    className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-extrabold rounded-xl border transition cursor-pointer ${
+                      adminShowAllCenters
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                    title="Alternar entre concesión actual y todas las concesiones"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{adminShowAllCenters ? 'Todas las concesiones' : activeCenter?.name || 'Concesión activa'}</span>
+                  </button>
+                )}
+
                 {/* State Filter */}
                 <select
                   value={selectedState}

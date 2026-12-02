@@ -1,15 +1,17 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import { AuditLog } from '../types';
 
 export const auditLogsService = {
   /**
-   * Obtiene el historial completo de registros de auditoría desde Supabase
+   * Obtiene el historial completo de registros de auditoría desde Supabase (filtrado por concesión activa)
    */
   async getAll(): Promise<AuditLog[]> {
-    const { data, error } = await supabase
-      .from('audit_logs')
-      .select('*')
-      .order('timestamp', { ascending: false });
+    const { data, error } = await applyCenterFilter(
+      supabase
+        .from('audit_logs')
+        .select('*')
+    ).order('timestamp', { ascending: false });
 
     if (error) {
       if (error.code !== 'PGRST205') {
@@ -46,6 +48,7 @@ export const auditLogsService = {
       new_value: log.newValue || null,
       details: log.details || null,
       timestamp: log.timestamp || new Date().toISOString(),
+      center_id: getWriteCenterId(),
     };
 
     const { data, error } = await supabase

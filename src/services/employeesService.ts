@@ -1,13 +1,14 @@
 import { supabase } from '../lib/supabase';
+import { centersService } from './centersService';
 import { Employee } from '../types';
 
 export const employeesService = {
   async getAll(): Promise<Employee[]> {
     try {
-      const { data, error } = await supabase
-        .from('employees')
-        .select('*')
-        .order('name', { ascending: true });
+      const [{ data, error }, centerMap] = await Promise.all([
+        supabase.from('employees').select('*').order('name', { ascending: true }),
+        centersService.getAllEmployeeCenterMap(),
+      ]);
 
       if (error) {
         console.error('Error al obtener empleados desde Supabase:', error);
@@ -34,6 +35,8 @@ export const employeesService = {
         cbuCvu: row.cbu_cvu || undefined,
         alias: row.alias || undefined,
         active: row.active ?? true,
+        allCenters: row.all_centers ?? true,
+        assignedCenterIds: centerMap[row.id] || [],
       }));
     } catch (err) {
       console.error('Exception al obtener empleados:', err);
@@ -66,80 +69,50 @@ export const employeesService = {
         cbu_cvu: employee.cbuCvu || null,
         alias: employee.alias || null,
         active: employee.active ?? true,
+        all_centers: employee.allCenters ?? true,
       };
 
-      if (isExistingUuid) {
-        const { data, error } = await supabase
-          .from('employees')
-          .update(payload)
-          .eq('id', employee.id)
-          .select('*')
-          .single();
+      const query = isExistingUuid
+        ? supabase.from('employees').update(payload).eq('id', employee.id).select('*').single()
+        : supabase.from('employees').insert(payload).select('*').single();
 
-        if (error) {
-          console.error('Error al actualizar empleado en Supabase:', error);
-          return null;
-        }
+      const { data, error } = await query;
 
-        return {
-          id: data.id,
-          dni: data.dni,
-          name: data.name,
-          address: data.address,
-          phone: data.phone,
-          birthDate: data.birth_date || undefined,
-          gender: data.gender || undefined,
-          position: data.position,
-          profile: data.profile,
-          loginEmail: data.login_email || undefined,
-          enableClockIn: data.enable_clock_in ?? true,
-          hourlyRate: data.hourly_rate ?? 0,
-          isPartner: data.is_partner ?? false,
-          relatedProviderId: data.related_provider_id || undefined,
-          bankCompany: data.bank_company || undefined,
-          accountType: data.account_type || undefined,
-          cbuCvu: data.cbu_cvu || undefined,
-          alias: data.alias || undefined,
-          active: data.active ?? true,
-          schedule: employee.schedule,
-          hourlyRateLogs: employee.hourlyRateLogs,
-        };
-      } else {
-        const { data, error } = await supabase
-          .from('employees')
-          .insert(payload)
-          .select('*')
-          .single();
-
-        if (error) {
-          console.error('Error al insertar empleado en Supabase:', error);
-          return null;
-        }
-
-        return {
-          id: data.id,
-          dni: data.dni,
-          name: data.name,
-          address: data.address,
-          phone: data.phone,
-          birthDate: data.birth_date || undefined,
-          gender: data.gender || undefined,
-          position: data.position,
-          profile: data.profile,
-          loginEmail: data.login_email || undefined,
-          enableClockIn: data.enable_clock_in ?? true,
-          hourlyRate: data.hourly_rate ?? 0,
-          isPartner: data.is_partner ?? false,
-          relatedProviderId: data.related_provider_id || undefined,
-          bankCompany: data.bank_company || undefined,
-          accountType: data.account_type || undefined,
-          cbuCvu: data.cbu_cvu || undefined,
-          alias: data.alias || undefined,
-          active: data.active ?? true,
-          schedule: employee.schedule,
-          hourlyRateLogs: employee.hourlyRateLogs,
-        };
+      if (error || !data) {
+        console.error('Error al guardar empleado en Supabase:', error);
+        return null;
       }
+
+      const assignedIds = employee.allCenters ? [] : employee.assignedCenterIds || [];
+      if (Array.isArray(employee.assignedCenterIds) || typeof employee.allCenters === 'boolean') {
+        await centersService.setEmployeeCenters(data.id, assignedIds);
+      }
+
+      return {
+        id: data.id,
+        dni: data.dni,
+        name: data.name,
+        address: data.address,
+        phone: data.phone,
+        birthDate: data.birth_date || undefined,
+        gender: data.gender || undefined,
+        position: data.position,
+        profile: data.profile,
+        loginEmail: data.login_email || undefined,
+        enableClockIn: data.enable_clock_in ?? true,
+        hourlyRate: data.hourly_rate ?? 0,
+        isPartner: data.is_partner ?? false,
+        relatedProviderId: data.related_provider_id || undefined,
+        bankCompany: data.bank_company || undefined,
+        accountType: data.account_type || undefined,
+        cbuCvu: data.cbu_cvu || undefined,
+        alias: data.alias || undefined,
+        active: data.active ?? true,
+        allCenters: data.all_centers ?? true,
+        assignedCenterIds: assignedIds,
+        schedule: employee.schedule,
+        hourlyRateLogs: employee.hourlyRateLogs,
+      };
     } catch (err) {
       console.error('Exception al guardar empleado:', err);
       return null;

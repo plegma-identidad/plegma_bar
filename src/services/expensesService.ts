@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getFilterCenterId, getWriteCenterId } from '../lib/centerScope';
 import { Expense, RecurringExpense, ExpenseFilters } from '../types';
 import { cashService } from './cashService';
 
@@ -86,9 +87,11 @@ export const expensesService = {
   // ----------------------------------------------------
   async getExpenses(filters?: ExpenseFilters): Promise<Expense[]> {
     try {
-      let query = supabase
-        .from('expenses')
-        .select('*')
+      let query = applyCenterFilter(
+        supabase
+          .from('expenses')
+          .select('*')
+      )
         .order('date', { ascending: false })
         .order('created_at', { ascending: false });
 
@@ -115,7 +118,8 @@ export const expensesService = {
 
       if (error) {
         console.warn('Aviso al consultar gastos en Supabase (usando caché local si existe):', error.message || error);
-        const cached = localStorage.getItem('plegma_cached_expenses');
+        const cacheKey = `plegma_cached_expenses_${getFilterCenterId() || 'ALL'}`;
+        const cached = localStorage.getItem(cacheKey);
         if (cached) {
           try {
             return JSON.parse(cached);
@@ -169,13 +173,15 @@ export const expensesService = {
       }
 
       try {
-        localStorage.setItem('plegma_cached_expenses', JSON.stringify(result));
+        const cacheKey = `plegma_cached_expenses_${getFilterCenterId() || 'ALL'}`;
+        localStorage.setItem(cacheKey, JSON.stringify(result));
       } catch {}
 
       return result;
     } catch (err: any) {
       console.warn('Excepción al conectar con Supabase para gastos (usando fallback):', err?.message || err);
-      const cached = localStorage.getItem('plegma_cached_expenses');
+      const cacheKey = `plegma_cached_expenses_${getFilterCenterId() || 'ALL'}`;
+      const cached = localStorage.getItem(cacheKey);
       if (cached) {
         try {
           return JSON.parse(cached);
@@ -226,6 +232,7 @@ export const expensesService = {
         attachment_mime: attachmentInfo ? attachmentInfo.mime : (expenseData.attachmentMime || null),
         reference_id: expenseData.referenceId || null,
         recurring_expense_id: expenseData.recurringExpenseId || null,
+        center_id: getWriteCenterId(),
       };
 
       if (expenseData.status === 'Pagado') {
@@ -591,14 +598,16 @@ export const expensesService = {
   // ----------------------------------------------------
   async getRecurringExpenses(): Promise<RecurringExpense[]> {
     try {
-      const { data, error } = await supabase
-        .from('recurring_expenses')
-        .select('*')
-        .order('name', { ascending: true });
+      const { data, error } = await applyCenterFilter(
+        supabase
+          .from('recurring_expenses')
+          .select('*')
+      ).order('name', { ascending: true });
 
       if (error) {
         console.warn('Aviso al consultar recurrentes en Supabase (usando caché):', error.message || error);
-        const cached = localStorage.getItem('plegma_cached_recurring');
+        const cacheKey = `plegma_cached_recurring_${getFilterCenterId() || 'ALL'}`;
+        const cached = localStorage.getItem(cacheKey);
         if (cached) {
           try {
             return JSON.parse(cached);
@@ -626,13 +635,15 @@ export const expensesService = {
       }));
 
       try {
-        localStorage.setItem('plegma_cached_recurring', JSON.stringify(result));
+        const cacheKey = `plegma_cached_recurring_${getFilterCenterId() || 'ALL'}`;
+        localStorage.setItem(cacheKey, JSON.stringify(result));
       } catch {}
 
       return result;
     } catch (err: any) {
       console.warn('Excepción al conectar recurrentes con Supabase:', err?.message || err);
-      const cached = localStorage.getItem('plegma_cached_recurring');
+      const cacheKey = `plegma_cached_recurring_${getFilterCenterId() || 'ALL'}`;
+      const cached = localStorage.getItem(cacheKey);
       if (cached) {
         try {
           return JSON.parse(cached);
@@ -668,6 +679,7 @@ export const expensesService = {
           .select('*')
           .single();
       } else {
+        payload.center_id = getWriteCenterId();
         result = await supabase
           .from('recurring_expenses')
           .insert(payload)
@@ -769,6 +781,7 @@ export const expensesService = {
           status: 'Pendiente',
           notes: rec.notes ? `[Recurrente] ${rec.notes}` : '[Generación automática recurrente]',
           recurring_expense_id: rec.id,
+          center_id: getWriteCenterId(),
         };
 
         const { data: inserted, error: insertError } = await supabase

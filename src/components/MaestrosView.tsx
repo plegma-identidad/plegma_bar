@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useCenters } from '../context/CenterContext';
 import { Client, AppUser, Category, Warehouse, UserRole, UserProfile, GranularRole, ModuleActionLevel, ModuleAccessMatrix, CurrentAccountMovement, Provider, ProviderPurchase } from '../types';
 import { DEFAULT_RUBROS } from '../data/initialData';
 import { Button } from './ui/Button';
@@ -7,6 +8,8 @@ import { FormField, TextInput, SelectInput, SelectWithInlineAdd } from './ui/For
 import { StandardDataTable, Column } from './ui/DataTable';
 import { CashBoxesConfigModal } from './cash/CashBoxesConfigModal';
 import { SecurityManagementView } from './security/SecurityManagementView';
+import { CentersManagementView } from './centers/CentersManagementView';
+import { CenterAssignmentPicker } from './centers/CenterAssignmentPicker';
 import {
   Package,
   Store,
@@ -46,7 +49,7 @@ import {
 interface MaestrosViewProps {
   onNavigateToItems: () => void;
   onOpenNewProvider: () => void;
-  initialSubView?: 'clientes' | 'proveedores' | 'usuarios' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null;
+  initialSubView?: 'clientes' | 'proveedores' | 'usuarios' | 'centros' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null;
 }
 
 export const MaestrosView: React.FC<MaestrosViewProps> = ({
@@ -54,6 +57,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
   onOpenNewProvider,
   initialSubView,
 }) => {
+  const { allCenters, activeCenterId } = useCenters();
   const {
     providers,
     addProvider,
@@ -182,7 +186,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
 
   // Active Sub-view State (null = Main Grid Dashboard)
   const [activeSubView, setActiveSubView] = useState<
-    'clientes' | 'proveedores' | 'usuarios' | 'perfiles' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null
+    'clientes' | 'proveedores' | 'usuarios' | 'centros' | 'perfiles' | 'categorias' | 'depositos' | 'cuentas' | 'branding' | null
   >(initialSubView || null);
 
   React.useEffect(() => {
@@ -335,9 +339,13 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
           clientType: client.clientType || 'Salon',
           cuit: client.cuit || '',
           email: client.email || '',
+          allCenters: client.allCenters ?? true,
+          assignedCenterIds: client.assignedCenterIds || [],
         },
       });
     } else {
+      const defaultCenterIds =
+        activeCenterId && activeCenterId !== 'ALL' ? [activeCenterId] : [];
       setFormModal({
         entity: 'cliente',
         isNew: true,
@@ -358,6 +366,8 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
           clientType: 'Salon',
           cuit: '',
           email: '',
+          allCenters: true,
+          assignedCenterIds: defaultCenterIds,
         },
       });
     }
@@ -391,6 +401,8 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       clientType: clientData.clientType || 'Salon',
       cuit: clientData.cuit || '',
       email: clientData.email || '',
+      allCenters: clientData.allCenters ?? true,
+      assignedCenterIds: clientData.allCenters ? [] : (clientData.assignedCenterIds || []),
     };
 
     setConfirmDialog({
@@ -1629,34 +1641,34 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                 </Button>
               </div>
 
-              {/* CARD 9: SUCURSALES & CENTROS DE COSTO */}
+              {/* CARD 9: RAZÓN SOCIAL & CONCESIONES */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition group flex flex-col justify-between">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold text-xl group-hover:scale-105 transition">
+                    <div className="w-12 h-12 rounded-xl bg-rose-50 text-[#e84b73] flex items-center justify-center font-bold text-xl group-hover:scale-105 transition">
                       <Building className="w-6 h-6" />
                     </div>
-                    <span className="bg-teal-100 text-teal-700 text-xs font-bold px-2.5 py-1 rounded-full">
-                      Centros de Costo
+                    <span className="bg-rose-100 text-[#c53057] text-xs font-bold px-2.5 py-1 rounded-full">
+                      {allCenters.length} {allCenters.length === 1 ? 'Concesión' : 'Concesiones'}
                     </span>
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-900 text-base group-hover:text-teal-600 transition">
-                      Sucursales & Centros de Costo
+                    <h3 className="font-bold text-slate-900 text-base group-hover:text-[#e84b73] transition">
+                      Razón Social & Concesiones
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Imputación presupuestaria por local, barra o punto de venta de la marca.
+                      Administración de la razón social madre y las concesiones o sucursales operativas.
                     </p>
                   </div>
                 </div>
                 <Button
-                  onClick={() => alert('Módulo de Centros de Costo listo para vinculación contable.')}
+                  onClick={() => setActiveSubView('centros')}
                   variant="outline"
                   size="sm"
                   className="mt-6 w-full justify-between"
                   rightIcon={<ChevronRight className="w-4 h-4" />}
                 >
-                  Configurar Sucursales
+                  Gestionar Concesiones
                 </Button>
               </div>
 
@@ -1775,6 +1787,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
 
       {/* VISTA 2: TABLA MAESTRO USUARIOS, ROLES Y PERFILES */}
       {activeSubView === 'usuarios' && <SecurityManagementView initialTab="usuarios" />}
+
+      {/* VISTA 2.B: RAZÓN SOCIAL & CONCESIONES */}
+      {activeSubView === 'centros' && <CentersManagementView />}
 
       {/* VISTA 3: PERFILES & ROLES GRANULARES */}
       {activeSubView === 'perfiles' && <SecurityManagementView initialTab="perfiles" />}
@@ -3046,6 +3061,30 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                         className="w-4 h-4 text-cyan-600 rounded focus:ring-cyan-500"
                       />
                     </label>
+                  </div>
+
+                  {/* Concesiones habilitadas para el cliente */}
+                  <div className="pt-2">
+                    <CenterAssignmentPicker
+                      centers={allCenters}
+                      allSelected={formModal.data.allCenters ?? true}
+                      selectedCenterIds={formModal.data.assignedCenterIds || []}
+                      onChangeAll={(val) =>
+                        setFormModal({
+                          ...formModal,
+                          data: { ...formModal.data, allCenters: val },
+                        })
+                      }
+                      onChangeSelectedIds={(ids) =>
+                        setFormModal({
+                          ...formModal,
+                          data: { ...formModal.data, assignedCenterIds: ids },
+                        })
+                      }
+                      title="Concesiones donde opera este cliente"
+                      allLabel="Habilitado en todas las concesiones"
+                      description="Podés asignarlo a una concesión específica, a varias o a todas."
+                    />
                   </div>
 
                   {/* Estado Activo */}

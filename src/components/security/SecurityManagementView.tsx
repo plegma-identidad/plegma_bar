@@ -20,11 +20,15 @@ import {
   RefreshCw,
   KeyRound,
   Mail,
+  MapPin,
+  Globe,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { useCenters } from '../../context/CenterContext';
 import { authService, generateTemporaryPassword } from '../../services/authService';
 import { securityService } from '../../services/securityService';
+import { CenterAssignmentPicker } from '../centers/CenterAssignmentPicker';
 import {
   APP_MODULES,
   APP_MODULE_SECTIONS,
@@ -93,6 +97,7 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
 }) => {
   const { users, addUser, updateUser, deleteUser, showToast } = useApp();
   const { appUser: currentAuthUser, canEditModule, canCreateModule, refreshProfile } = useAuth();
+  const { organization, allCenters, activeCenterId } = useCenters();
 
   const canManage = Boolean(currentAuthUser?.isSuperAdmin || canEditModule('maestros-usuarios'));
   const canCreate = Boolean(canManage || canCreateModule('maestros-usuarios'));
@@ -150,6 +155,8 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
     tempPassword: string;
     createInAuth: boolean;
     mustChangePassword: boolean;
+    allCentersAccess: boolean;
+    assignedCenterIds: string[];
     saving: boolean;
   }>({
     isOpen: false,
@@ -169,6 +176,8 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
     tempPassword: '',
     createInAuth: true,
     mustChangePassword: true,
+    allCentersAccess: false,
+    assignedCenterIds: [],
     saving: false,
   });
 
@@ -398,6 +407,13 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
       ? profiles.find((p) => p.roleId === initialRoleId)?.id || ''
       : '';
 
+    const defaultCenterFallback =
+      activeCenterId && activeCenterId !== 'ALL'
+        ? [activeCenterId]
+        : allCenters[0]
+        ? [allCenters[0].id]
+        : [];
+
     setUserModal({
       isOpen: true,
       isNew: !user,
@@ -416,6 +432,14 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
       tempPassword: user ? '' : generateTemporaryPassword(10),
       createInAuth: !user,
       mustChangePassword: user ? Boolean(user.mustChangePassword) : true,
+      allCentersAccess: user ? Boolean(user.isSuperAdmin || user.allCentersAccess) : false,
+      assignedCenterIds: user
+        ? user.assignedCenterIds && user.assignedCenterIds.length > 0
+          ? user.assignedCenterIds
+          : user.defaultCenterId
+          ? [user.defaultCenterId]
+          : []
+        : defaultCenterFallback,
       saving: false,
     });
   };
@@ -491,6 +515,16 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
       return;
     }
 
+    if (
+      !userModal.isSuperAdmin &&
+      !userModal.allCentersAccess &&
+      allCenters.length > 0 &&
+      userModal.assignedCenterIds.length === 0
+    ) {
+      showToast('Asigná al menos una concesión al usuario (o marcá acceso a todas).', 'warning');
+      return;
+    }
+
     const chosenProfile = userModal.profileId ? profilesById.get(userModal.profileId) : undefined;
     const chosenRole = chosenProfile ? rolesById.get(chosenProfile.roleId) : undefined;
     const cleanEmail = userModal.email.trim().toLowerCase();
@@ -523,6 +557,9 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
         needsEmailConfirmation = Boolean(authRes.needsEmailConfirmation);
       }
 
+      const effectiveAllCenters = userModal.isSuperAdmin || userModal.allCentersAccess;
+      const effectiveCenterIds = effectiveAllCenters ? [] : userModal.assignedCenterIds;
+
       const payload: AppUser = {
         id: userModal.isNew ? '' : userModal.id,
         authUserId: createdAuthUserId,
@@ -542,6 +579,10 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
         assignedRoleIds: [],
         isSuperAdmin: userModal.isSuperAdmin,
         mustChangePassword: userModal.mustChangePassword,
+        organizationId: organization?.id,
+        allCentersAccess: effectiveAllCenters,
+        defaultCenterId: effectiveCenterIds[0] || allCenters[0]?.id,
+        assignedCenterIds: effectiveCenterIds,
         status: userModal.status,
         extraModulePermissions: userModal.extraModulePermissions,
       };
@@ -847,6 +888,7 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
                     <th className="py-3 px-4">Usuario</th>
                     <th className="py-3 px-4">DNI</th>
                     <th className="py-3 px-4">Rol & Perfil Asignado</th>
+                    <th className="py-3 px-4">Concesiones</th>
                     <th className="py-3 px-4">Permisos Extra</th>
                     <th className="py-3 px-4">Estado</th>
                     {canManage && <th className="py-3 px-4 text-right">Acciones</th>}
@@ -905,6 +947,34 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
                               <span className="text-rose-500 font-semibold text-[11px]">
                                 Sin perfil asignado
                               </span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4">
+                            {u.isSuperAdmin || u.allCentersAccess ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
+                                <Globe className="w-3 h-3 text-[#ff7096]" />
+                                Todas
+                              </span>
+                            ) : (u.assignedCenterIds || []).length === 0 ? (
+                              <span className="text-rose-500 font-semibold text-[11px]">
+                                Sin concesión
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1 max-w-[180px]">
+                                {(u.assignedCenterIds || []).map((cid) => {
+                                  const cObj = allCenters.find((c) => c.id === cid);
+                                  return (
+                                    <span
+                                      key={cid}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-[#e84b73] border border-rose-100 text-[10px] font-bold"
+                                    >
+                                      <MapPin className="w-2.5 h-2.5" />
+                                      <span>{cObj ? cObj.name : cid.slice(0, 6)}</span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             )}
                           </td>
 
@@ -1904,6 +1974,24 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
                       </div>
                     )}
                   </div>
+                )}
+
+                {/* 4. Concesiones / Centros Asignados */}
+                {!userModal.isSuperAdmin && (
+                  <CenterAssignmentPicker
+                    centers={allCenters}
+                    allSelected={userModal.allCentersAccess}
+                    selectedCenterIds={userModal.assignedCenterIds}
+                    onChangeAll={(val) =>
+                      setUserModal((p) => ({ ...p, allCentersAccess: val }))
+                    }
+                    onChangeSelectedIds={(ids) =>
+                      setUserModal((p) => ({ ...p, assignedCenterIds: ids }))
+                    }
+                    title="3. Concesiones / Centros Asignados"
+                    allLabel="Acceso a todas las concesiones (Dueño / Gerente General)"
+                    description="Si el usuario tiene 2 o más concesiones asignadas, la app le preguntará en cuál va a trabajar al iniciar sesión."
+                  />
                 )}
               </div>
 

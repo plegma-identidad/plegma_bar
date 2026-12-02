@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useCenters } from '../../context/CenterContext';
 import { kitchenService } from '../../services/kitchenService';
 import { KitchenBatch, ConsolidatedProductionItem } from '../../types';
 import { KitchenCard } from './KitchenCard';
@@ -26,6 +27,7 @@ interface KitchenDisplayViewProps {
 
 export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNavigateToPos }) => {
   const { saleProducts, currentUser, showToast } = useApp();
+  const { activeCenterId } = useCenters();
 
   const [batches, setBatches] = useState<KitchenBatch[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -82,7 +84,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
       unsubscribe();
       clearInterval(interval);
     };
-  }, []);
+  }, [activeCenterId]);
 
   // Manejador de Pantalla Completa
   const toggleFullscreen = () => {

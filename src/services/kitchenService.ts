@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
 import {
   KitchenBatch,
   KitchenBatchItem,
@@ -72,10 +73,11 @@ export const kitchenService = {
     saleTypeName?: string;
   }): Promise<KitchenBatch[]> {
     try {
-      let query = supabase
-        .from('kitchen_batches')
-        .select('*')
-        .order('created_at', { ascending: true }); // Estricto orden cronológico
+      let query = applyCenterFilter(
+        supabase
+          .from('kitchen_batches')
+          .select('*')
+      ).order('created_at', { ascending: true }); // Estricto orden cronológico
 
       if (options?.orderId) {
         query = query.eq('order_id', options.orderId);
@@ -288,7 +290,7 @@ export const kitchenService = {
 
       const { data: insertedBatch, error: batchError } = await supabase
         .from('kitchen_batches')
-        .insert(batchPayload)
+        .insert({ ...batchPayload, center_id: getWriteCenterId() })
         .select('*')
         .single();
 

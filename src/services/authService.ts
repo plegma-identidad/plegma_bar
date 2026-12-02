@@ -1,5 +1,6 @@
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { centersService } from './centersService';
 import { AppUser, UserRole } from '../types';
 
 const VALID_ROLES: UserRole[] = ['admin', 'compras', 'recepcion', 'caja'];
@@ -12,7 +13,7 @@ function normalizeRole(rawRole: string | null | undefined, isSuperAdmin?: boolea
   return 'caja';
 }
 
-function mapAppUserRow(row: any): AppUser {
+function mapAppUserRow(row: any, assignedCenterIds: string[] = []): AppUser {
   const emailLower = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
   const profileNameLower =
     typeof row.profile_name === 'string' ? row.profile_name.trim().toLowerCase() : '';
@@ -36,6 +37,10 @@ function mapAppUserRow(row: any): AppUser {
     assignedRoleIds: row.assigned_role_ids || [],
     isSuperAdmin,
     mustChangePassword: Boolean(row.must_change_password),
+    organizationId: row.organization_id || undefined,
+    allCentersAccess: isSuperAdmin || Boolean(row.all_centers_access),
+    defaultCenterId: row.default_center_id || undefined,
+    assignedCenterIds,
     status: (row.status as 'Activo' | 'Inactivo') || 'Activo',
     lastAccess: row.last_access || undefined,
     customPermissions: row.custom_permissions || undefined,
@@ -194,8 +199,10 @@ export const authService = {
           }
         });
 
+      const assignedCenterIds = await centersService.getUserCenterIds(row.id);
+
       return {
-        appUser: mapAppUserRow({ ...row, last_access: nowIso }),
+        appUser: mapAppUserRow({ ...row, last_access: nowIso }, assignedCenterIds),
       };
     } catch (err: any) {
       console.error('Excepción al resolver perfil de usuario:', err);

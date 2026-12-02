@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useCenters } from '../context/CenterContext';
 import { Item, Provider } from '../types';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { SelectInput } from './ui/Form';
@@ -19,6 +20,7 @@ import {
   Settings,
   Trash2,
   HelpCircle,
+  MapPin,
 } from 'lucide-react';
 
 export const ItemMasterView: React.FC = () => {
@@ -29,6 +31,7 @@ export const ItemMasterView: React.FC = () => {
     itemUnits, setItemUnits,
     priceHistory
   } = useApp();
+  const { activeCenter } = useCenters();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('todas');
@@ -195,12 +198,18 @@ export const ItemMasterView: React.FC = () => {
       {/* Top Banner & Header */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-xl font-bold text-slate-900 flex flex-wrap items-center gap-2">
             <Package className="w-6 h-6 text-orange-500" />
             <span>Maestro General de Insumos y Artículos</span>
+            {activeCenter && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                <MapPin className="w-3 h-3 text-amber-600" />
+                <span>Stock de: {activeCenter.name}</span>
+              </span>
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Catálogo completo de materia prima, stock de seguridad y relación con proveedores.
+            Catálogo compartido entre concesiones · El stock actual, mínimo y máximo corresponde solo a la concesión activa.
           </p>
         </div>
 

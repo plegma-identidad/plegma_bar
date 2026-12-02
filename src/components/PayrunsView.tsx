@@ -360,7 +360,19 @@ export const PayrunsView: React.FC = () => {
                           </div>
                         </td>
                         <td className="p-3 text-center font-mono font-bold text-slate-800">
-                          {emp.hoursWorkedStr}
+                          <div>{emp.hoursWorkedStr}</div>
+                          {emp.centerBreakdown && emp.centerBreakdown.length > 0 && (
+                            <div className="flex flex-wrap items-center justify-center gap-1 mt-1">
+                              {emp.centerBreakdown.map((cb) => (
+                                <span
+                                  key={cb.centerId}
+                                  className="px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[9px] font-sans font-bold text-slate-600"
+                                >
+                                  {cb.centerName}: {cb.hoursDecimal}h
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3 text-right font-mono font-bold text-slate-900">
                           $ {emp.netAmount.toLocaleString('es-AR')}
