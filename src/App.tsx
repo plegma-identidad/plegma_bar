@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Eye, Globe, Loader2, LogOut, ShieldAlert } from 'lucide-react';
+import { Eye, Globe, Loader2, LogOut, Menu, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenters } from './context/CenterContext';
 import { AppProvider, useApp } from './context/AppContext';
@@ -69,6 +69,7 @@ function MainLayout() {
   const [activeOrderForDocument, setActiveOrderForDocument] = useState<Order | null>(null);
   const [receivingOrder, setReceivingOrder] = useState<Order | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<Provider | null | 'new'>(null);
 
   const [maestrosSubTab, setMaestrosSubTab] = useState<
@@ -296,13 +297,22 @@ function MainLayout() {
           <>
         {/* Mobile Sub-module Back Header Button */}
         {isMobile && currentTab !== 'mobile_home' && (
-          <div className="md:hidden flex items-center justify-between pb-2 border-b border-slate-200">
+          <div className="md:hidden flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
             <button
               type="button"
               onClick={() => setCurrentTab('mobile_home')}
-              className="flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700 py-1 px-2.5 bg-rose-50 rounded-xl border border-rose-200 transition"
+              className="flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700 py-1.5 px-3 bg-rose-50 rounded-xl border border-rose-200 transition cursor-pointer"
             >
-              <span>← Volver al Inicio</span>
+              <span>← Inicio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 py-1.5 px-3 bg-white rounded-xl border border-slate-200 shadow-2xs transition cursor-pointer"
+            >
+              <Menu className="w-3.5 h-3.5 text-[#e84b73]" />
+              <span>Módulos</span>
             </button>
           </div>
         )}
@@ -460,11 +470,14 @@ function MainLayout() {
       {/* Global Toast Notifications */}
       <Toast />
 
-      {/* Fixed Mobile Bottom Navigation Bar */}
+      {/* Fixed Mobile Bottom Navigation Bar + Full Modules Drawer */}
       <MobileBottomNav
         currentTab={currentTab}
+        activeModuleKey={activeModuleKey}
         onNavigateTab={handleNavigateTab}
-        onToggleMobileMenu={() => handleNavigateTab('maestros')}
+        isMenuOpen={isMobileMenuOpen}
+        onToggleMobileMenu={() => setIsMobileMenuOpen((prev) => !prev)}
+        onCloseMenu={() => setIsMobileMenuOpen(false)}
       />
     </div>
   );

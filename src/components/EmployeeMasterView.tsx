@@ -294,7 +294,9 @@ export const EmployeeMasterView: React.FC = () => {
         columns={columns}
         keyExtractor={(emp) => emp.id}
         searchPlaceholder="Buscar por DNI, nombre, puesto..."
-        searchFilterKey={(emp) => `${emp.dni} ${emp.name} ${emp.position} ${emp.loginEmail || ''}`}
+        searchFilterKey={(emp) =>
+          `${emp.dni ?? ''} ${String(emp.dni ?? '').replace(/\D/g, '')} ${emp.name ?? ''} ${emp.position ?? ''} ${emp.profile ?? ''} ${emp.phone ?? ''} ${emp.loginEmail ?? ''}`
+        }
         headerActions={
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Position Filter */}

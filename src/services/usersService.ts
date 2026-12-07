@@ -101,6 +101,8 @@ export const usersService = {
 
       if (user.authUserId && UUID_REGEX.test(user.authUserId)) {
         payload.auth_user_id = user.authUserId;
+      } else if (user.authUserId === '') {
+        payload.auth_user_id = null;
       }
 
       const query = isExistingUuid

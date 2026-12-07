@@ -18,12 +18,14 @@ import {
 interface PayrunReceiptModalProps {
   payrun: Payrun;
   employeeDetail: PayrunEmployeeDetail;
+  readOnly?: boolean;
   onClose: () => void;
 }
 
 export const PayrunReceiptModal: React.FC<PayrunReceiptModalProps> = ({
   payrun,
   employeeDetail,
+  readOnly = false,
   onClose,
 }) => {
   const { markEmployeePaid, unmarkEmployeePaid, showToast } = useApp();
@@ -259,33 +261,37 @@ export const PayrunReceiptModal: React.FC<PayrunReceiptModalProps> = ({
           </div>
 
           {/* Bottom Action Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={handleTogglePaymentStatus}
-              className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-xs shadow-md transition ${
-                isPaid
-                  ? 'bg-slate-800 hover:bg-slate-700 text-white'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{isPaid ? 'Desmarcar como Pagado' : 'Marcar como Pagado'}</span>
-            </button>
+          <div className={`grid grid-cols-1 ${readOnly ? '' : 'sm:grid-cols-3'} gap-3 pt-2`}>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleTogglePaymentStatus}
+                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-xs shadow-md transition cursor-pointer ${
+                    isPaid
+                      ? 'bg-slate-800 hover:bg-slate-700 text-white'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isPaid ? 'Desmarcar como Pagado' : 'Marcar como Pagado'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setIsEditingPayment(!isEditingPayment)}
-              className="flex items-center justify-center gap-2 py-3 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-extrabold text-xs rounded-2xl transition"
-            >
-              <Edit className="w-4 h-4 text-slate-600" />
-              <span>{isEditingPayment ? 'Guardar Cambios Medio/Caja' : 'Editar Medio de Pago'}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingPayment(!isEditingPayment)}
+                  className="flex items-center justify-center gap-2 py-3 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-extrabold text-xs rounded-2xl transition cursor-pointer"
+                >
+                  <Edit className="w-4 h-4 text-slate-600" />
+                  <span>{isEditingPayment ? 'Guardar Cambios Medio/Caja' : 'Editar Medio de Pago'}</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
               onClick={handleOpenPDFPreview}
-              className="flex items-center justify-center gap-2 py-3 px-4 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-2xl shadow-md transition"
+              className="flex items-center justify-center gap-2 py-3 px-4 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-2xl shadow-md transition cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>{isPaid ? 'Reimprimir Recibo (PDF)' : 'Ver Recibo (PDF)'}</span>

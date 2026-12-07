@@ -1,28 +1,21 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { useCenters } from '../context/CenterContext';
+import { isAppModuleKey } from '../data/appModules';
+import { NAV_SECTIONS } from '../data/navSections';
+import { CenterSwitcherDropdown } from './centers/CenterSwitcherDropdown';
 import {
   Search,
-  Bell,
-  AlertTriangle,
   LogOut,
   Store,
   ChevronRight,
-  Eye,
-  EyeOff,
   ChevronDown,
-  Layers,
-  Users,
-  Clock,
-  CreditCard,
-  FileText,
-  Calendar,
-  Building,
+  X,
+  UserCircle2,
+  MapPin,
+  Globe,
   Settings,
-  ArrowRightLeft,
-  ShoppingBag,
-  TrendingUp,
-  DollarSign,
 } from 'lucide-react';
 
 interface MobileHomeViewProps {
@@ -30,84 +23,162 @@ interface MobileHomeViewProps {
   onOpenSettings: () => void;
 }
 
+const SECTION_ACCENTS: Record<
+  string,
+  { badge: string; iconBg: string; cardBorder: string }
+> = {
+  gestion_operativa: {
+    badge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    iconBg: 'bg-indigo-50 text-indigo-600',
+    cardBorder: 'hover:border-indigo-300',
+  },
+  ventas: {
+    badge: 'bg-rose-50 text-rose-700 border-rose-200',
+    iconBg: 'bg-rose-50 text-[#e84b73]',
+    cardBorder: 'hover:border-rose-300',
+  },
+  compras_comprobantes: {
+    badge: 'bg-amber-50 text-amber-800 border-amber-200',
+    iconBg: 'bg-amber-50 text-amber-600',
+    cardBorder: 'hover:border-amber-300',
+  },
+  reportes_control: {
+    badge: 'bg-sky-50 text-sky-700 border-sky-200',
+    iconBg: 'bg-sky-50 text-sky-600',
+    cardBorder: 'hover:border-sky-300',
+  },
+  recursos_humanos: {
+    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    iconBg: 'bg-emerald-50 text-emerald-600',
+    cardBorder: 'hover:border-emerald-300',
+  },
+  maestros: {
+    badge: 'bg-slate-100 text-slate-700 border-slate-200',
+    iconBg: 'bg-slate-100 text-slate-700',
+    cardBorder: 'hover:border-slate-300',
+  },
+};
+
 export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   onNavigateTab,
   onOpenSettings,
 }) => {
-  const { branding, orders, employees, showToast } = useApp();
-  const { appUser, canViewModule, logout } = useAuth();
-  const [showAmount, setShowAmount] = useState(true);
+  const { branding, orders } = useApp();
+  const { appUser, activeProfile, activeRoleName, canViewModule, logout } = useAuth();
+  const { activeCenter, isConsolidatedView, accessibleCenters } = useCenters();
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [moduleSearch, setModuleSearch] = useState('');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
   const firstName = appUser?.name?.trim().split(' ')[0] || 'Usuario';
+  const displayProfileLabel = appUser?.isSuperAdmin
+    ? 'Super Administrador'
+    : activeProfile
+    ? activeRoleName
+      ? `${activeRoleName} · ${activeProfile.name}`
+      : activeProfile.name
+    : appUser?.profileName || 'Usuario';
 
   const strokeWidth = branding?.menuIconStrokeWidth ?? 2;
   const companyName = branding?.companyName || 'PLEGMA Gastro';
 
-  // Recent orders list (first 5)
-  const recentOrders = orders.slice(0, 5);
+  // Todas las secciones y módulos habilitados para el perfil (100% alineado con Desktop)
+  const visibleSections = useMemo(() => {
+    const q = moduleSearch
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    return NAV_SECTIONS.map((section) => {
+      const allowedItems = section.items.filter((item) =>
+        isAppModuleKey(item.id) ? canViewModule(item.id) : true
+      );
+
+      const filteredItems = q
+        ? allowedItems.filter((item) => {
+            const haystack = `${section.label} ${item.label} ${item.shortLabel || ''} ${item.description}`
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            return haystack.includes(q);
+          })
+        : allowedItems;
+
+      return { ...section, items: filteredItems };
+    }).filter((section) => section.items.length > 0);
+  }, [canViewModule, moduleSearch]);
+
+  const toggleSection = (sectionId: string) => {
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }));
+  };
+
+  const canSeeInbox = canViewModule('inbox');
+  const recentOrders = canSeeInbox ? orders.slice(0, 5) : [];
 
   return (
-    <div className="pb-24 pt-3 px-4 max-w-lg mx-auto space-y-5 text-slate-900 font-sans md:hidden">
+    <div className="pb-24 pt-2 px-1 max-w-lg mx-auto space-y-5 text-slate-900 font-sans md:hidden">
       {/* 1. Header Top Bar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           {branding?.logoUrl ? (
             <img
               src={branding.logoUrl}
               alt="Logo"
-              className="w-9 h-9 rounded-xl object-cover border border-slate-200 shadow-sm"
+              className="w-9 h-9 rounded-xl object-cover border border-slate-200 shadow-sm shrink-0"
             />
           ) : (
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center text-white shadow-md">
+            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center text-white shadow-md shrink-0">
               <Store className="w-5 h-5" strokeWidth={strokeWidth} />
             </div>
           )}
-          <div>
-            <h1 className="font-extrabold text-base tracking-tight text-slate-900 uppercase">
+          <div className="min-w-0">
+            <h1 className="font-extrabold text-sm tracking-tight text-slate-900 uppercase truncate">
               {companyName}
             </h1>
-            <p className="text-[10px] text-slate-500 font-medium -mt-0.5">
+            <p className="text-[10px] text-slate-500 font-medium -mt-0.5 truncate">
               Abastecimiento & Gastronomía
             </p>
           </div>
         </div>
 
-        {/* Top Right Action Badges */}
-        <div className="flex items-center gap-2">
+        {/* Top Right Action Buttons */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => showToast('Buscador rápido de la app.', 'info')}
-            className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition"
+            onClick={() => {
+              setSearchOpen((prev) => !prev);
+              if (searchOpen) setModuleSearch('');
+            }}
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+              searchOpen
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+            }`}
+            title="Buscar módulo"
           >
-            <Search className="w-4 h-4" />
+            {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
           </button>
 
-          <button
-            type="button"
-            onClick={() => showToast('Tienes 3 notificaciones del turno.', 'info')}
-            className="relative w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white rounded-full text-[9px] font-black flex items-center justify-center border border-white">
-              3
-            </span>
-          </button>
+          {canViewModule('kanban') && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              title="Horarios de recepción"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => showToast('Tienes 2 alertas de insumos en stock crítico.', 'warning')}
-            className="relative w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition"
-          >
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-white rounded-full text-[9px] font-black flex items-center justify-center border border-white">
-              2
-            </span>
-          </button>
-
-          {/* Logout Button */}
           <button
             type="button"
             onClick={() => logout()}
-            className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 hover:bg-rose-100 transition shadow-xs"
+            className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-[#e84b73] hover:bg-rose-100 transition shadow-2xs cursor-pointer"
             title="Cerrar Sesión"
           >
             <LogOut className="w-4 h-4" />
@@ -115,286 +186,191 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
         </div>
       </div>
 
-      {/* 2. User Greeting Banner */}
-      <div>
-        <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-1.5">
-          <span>Hola, {firstName}</span>
-          <span className="text-lg">👋</span>
-        </h2>
-        <p className="text-xs text-slate-500 font-medium">
-          Turno <strong className="text-slate-800">Almuerzo</strong> • Lunes 03/08 • <strong className="text-slate-800">Caja Principal</strong>
-        </p>
-      </div>
-
-      {/* 3. Top Quick Action Grid Pills */}
-      <div className="grid grid-cols-5 gap-2 text-center">
-        {canViewModule('gastos') && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('gastos')}
-            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-amber-300 hover:shadow-md transition group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-110 transition">
-              <DollarSign className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-800">Gastos</span>
-          </button>
-        )}
-
-        {canViewModule('ventas_caja') && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('ventas_caja')}
-            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-              <Building className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-800">Cajas</span>
-          </button>
-        )}
-
-        {canViewModule('maestros-clientes') && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('maestros-clientes')}
-            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-              <Users className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-800">Clientes</span>
-          </button>
-        )}
-
-        {canViewModule('inbox') && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('inbox')}
-            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-              <FileText className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] font-extrabold text-slate-800 leading-tight">Monitor pedidos</span>
-          </button>
-        )}
-
-        {canViewModule('ventas_reservas') && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('ventas_reservas')}
-            className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center gap-1.5 hover:border-rose-300 hover:shadow-md transition group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-110 transition">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-800">Reservas</span>
-          </button>
-        )}
-      </div>
-
-      {/* 4. Featured Dark Cash Card */}
-      <div className="bg-slate-900 text-white p-5 rounded-3xl shadow-xl space-y-4 border border-slate-800">
-        {/* Card Top */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
-            <span>Caja Principal</span>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-emerald-950/80 text-emerald-400 px-2.5 py-1 rounded-full border border-emerald-800/60 text-[10px] font-extrabold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Caja abierta desde 09:02 hs</span>
-          </div>
-        </div>
-
-        {/* Amount Highlight */}
-        <div className="flex items-center justify-between pt-1">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-3xl font-black tracking-tight font-mono">
-                {showAmount ? '$ 458.350' : '••••••••'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowAmount(!showAmount)}
-                className="text-slate-400 hover:text-white transition"
-              >
-                {showAmount ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-400 font-medium">Facturación del turno</p>
-          </div>
-        </div>
-
-        {/* 3 Metric Mini Circles */}
-        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800 text-center">
-          <div className="flex flex-col items-center">
-            <span className="text-base font-black text-white">35</span>
-            <span className="text-[9px] text-slate-400 leading-tight">Mesas atendidas</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <span className="text-base font-black text-white">$ 13.090</span>
-            <span className="text-[9px] text-slate-400 leading-tight">Ticket promedio</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <span className="text-base font-black text-white">4</span>
-            <span className="text-[9px] text-slate-400 leading-tight">Pedidos abiertos</span>
-          </div>
-        </div>
-
-        {/* Card Action Buttons */}
-        <div className="grid grid-cols-3 gap-2 pt-1 text-[10px] font-bold">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('maestros-cuentas')}
-            className="py-2 px-1.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 rounded-xl border border-slate-700/80 flex items-center justify-center gap-1 transition"
-          >
-            <span>🗃️</span>
-            <span className="truncate">Detalle cajas</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => showToast('Transferencias operativas entre cajas.', 'info')}
-            className="py-2 px-1.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 rounded-xl border border-slate-700/80 flex items-center justify-center gap-1 transition"
-          >
-            <span>⇆</span>
-            <span className="truncate">Movimientos</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="py-2 px-1.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 rounded-xl border border-slate-700/80 flex items-center justify-center gap-1 transition"
-          >
-            <span>⚙️</span>
-            <span className="truncate">Configuración</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 5. Sección Recursos Humanos */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-extrabold text-sm text-slate-900">Recursos Humanos</h3>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-empleados')}
-            className="text-xs font-bold text-rose-600 hover:text-rose-700 flex items-center gap-0.5"
-          >
-            <span>Ver todo</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Horizontal Scrollable Sub-modules */}
-        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-empleados')}
-            className="shrink-0 bg-rose-50/60 p-3.5 rounded-2xl border border-rose-100 text-center space-y-1.5 w-24 hover:bg-rose-100/80 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-white text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-              <Users className="w-4 h-4" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-900 block">Empleados</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-marcacion')}
-            className="shrink-0 bg-rose-50/60 p-3.5 rounded-2xl border border-rose-100 text-center space-y-1.5 w-24 hover:bg-rose-100/80 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-white text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-              <Clock className="w-4 h-4" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-900 block">Marcación</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-adelantos')}
-            className="shrink-0 bg-rose-50/60 p-3.5 rounded-2xl border border-rose-100 text-center space-y-1.5 w-28 hover:bg-rose-100/80 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-white text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-              <CreditCard className="w-4 h-4" />
-            </div>
-            <span className="text-[10px] font-extrabold text-slate-900 block leading-tight">Adelantos / Consumos</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-liquidaciones')}
-            className="shrink-0 bg-rose-50/60 p-3.5 rounded-2xl border border-rose-100 text-center space-y-1.5 w-24 hover:bg-rose-100/80 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-white text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-              <FileText className="w-4 h-4" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-900 block">Liquidaciones</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('rrhh-empleados')}
-            className="shrink-0 bg-rose-50/60 p-3.5 rounded-2xl border border-rose-100 text-center space-y-1.5 w-24 hover:bg-rose-100/80 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-white text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-              <Calendar className="w-4 h-4" />
-            </div>
-            <span className="text-[11px] font-extrabold text-slate-900 block">Francos</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 6. Sección Pedidos Recientes */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-extrabold text-sm text-slate-900">Pedidos recientes</h3>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('inbox')}
-            className="text-xs font-bold text-rose-600 hover:text-rose-700 flex items-center gap-0.5"
-          >
-            <span>Ver más</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* List of 5 Sample Recent Orders */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100 text-xs">
-          {recentOrders.map((ord, idx) => (
-            <div
-              key={ord.id}
-              onClick={() => onNavigateTab('inbox')}
-              className="p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition"
+      {/* Buscador rápido de módulos */}
+      {searchOpen && (
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={moduleSearch}
+            onChange={(e) => setModuleSearch(e.target.value)}
+            placeholder="Buscar módulo o pantalla..."
+            autoFocus
+            className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#e84b73]/30 focus:border-[#e84b73]"
+          />
+          {moduleSearch && (
+            <button
+              type="button"
+              onClick={() => setModuleSearch('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-bold text-xs shrink-0">
-                  #{1258 - idx}
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900">Pedido #{1258 - idx}</h4>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    {ord.providerName} • {ord.deliveryDay}
-                  </p>
-                </div>
-              </div>
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
 
-              <div className="flex items-center gap-2 text-right">
-                <div>
-                  <span className="font-black text-rose-600 block text-xs">
+      {/* 2. Greeting + Active User & Concession Switcher Card */}
+      <div className="bg-slate-900 text-white p-4 rounded-3xl shadow-lg border border-slate-800 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-black tracking-tight flex items-center gap-1.5">
+              <span className="truncate">Hola, {firstName}</span>
+            </h2>
+            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-amber-300 font-semibold">
+              <UserCircle2 className="w-3.5 h-3.5 text-[#ff7096] shrink-0" />
+              <span className="truncate">{displayProfileLabel}</span>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 shrink-0">
+            {isConsolidatedView ? (
+              <>
+                <Globe className="w-3 h-3 text-[#ff7096]" />
+                <span>{accessibleCenters.length} centros</span>
+              </>
+            ) : (
+              <>
+                <MapPin className="w-3 h-3 text-amber-400" />
+                <span className="truncate max-w-[100px]">{activeCenter?.code || 'Sucursal'}</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        {/* Selector de Concesión integrado en móvil */}
+        <div className="pt-2 border-t border-slate-800">
+          <CenterSwitcherDropdown placement="mobile" />
+        </div>
+      </div>
+
+      {/* 3. Todos los Módulos y Secciones habilitados (alineado 100% con Desktop) */}
+      <div className="space-y-4">
+        {visibleSections.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+            No se encontraron módulos que coincidan con <strong>"{moduleSearch}"</strong>.
+          </div>
+        ) : (
+          visibleSections.map((section) => {
+            const SectionIcon = section.icon;
+            const isCollapsed = Boolean(collapsedSections[section.id]) && !moduleSearch.trim();
+            const accent = SECTION_ACCENTS[section.id] || SECTION_ACCENTS.maestros;
+
+            return (
+              <div
+                key={section.id}
+                className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleSection(section.id)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 bg-slate-50/80 border-b border-slate-100 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${accent.iconBg}`}
+                    >
+                      <SectionIcon className="w-4 h-4" strokeWidth={strokeWidth} />
+                    </span>
+                    <h3 className="font-extrabold text-xs uppercase tracking-wider text-slate-800 truncate">
+                      {section.label}
+                    </h3>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${accent.badge}`}
+                    >
+                      {section.items.length}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform ${
+                      isCollapsed ? '-rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {!isCollapsed && (
+                  <div className="p-3 grid grid-cols-2 gap-2.5">
+                    {section.items.map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onNavigateTab(item.id)}
+                          className={`text-left p-3 rounded-xl border border-slate-200/90 bg-white ${accent.cardBorder} hover:shadow-xs active:scale-[0.98] transition flex flex-col justify-between gap-2 cursor-pointer`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${accent.iconBg}`}
+                            >
+                              <ItemIcon className="w-4 h-4" strokeWidth={strokeWidth} />
+                            </div>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                          </div>
+                          <div>
+                            <span className="text-xs font-extrabold text-slate-900 leading-tight block">
+                              {item.shortLabel || item.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500 leading-tight line-clamp-2 mt-0.5 block">
+                              {item.description}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* 4. Pedidos Recientes (solo si tiene permiso de Bandeja de Pedidos) */}
+      {canSeeInbox && recentOrders.length > 0 && !moduleSearch.trim() && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="font-extrabold text-sm text-slate-900">Pedidos recientes</h3>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('inbox')}
+              className="text-xs font-bold text-[#e84b73] hover:text-[#d83c65] flex items-center gap-0.5 cursor-pointer"
+            >
+              <span>Ver todos</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs divide-y divide-slate-100 text-xs">
+            {recentOrders.map((ord, idx) => (
+              <div
+                key={ord.id}
+                onClick={() => onNavigateTab('inbox')}
+                className="p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-rose-50 text-[#e84b73] border border-rose-100 flex items-center justify-center font-bold text-xs shrink-0">
+                    #{1258 - idx}
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-slate-900 truncate">{ord.providerName}</h4>
+                    <p className="text-[11px] text-slate-500 font-medium truncate">
+                      {ord.deliveryDay} • {ord.status}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-right shrink-0">
+                  <span className="font-black text-[#e84b73] font-mono text-xs">
                     $ {ord.estimatedTotal.toLocaleString('es-AR')}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono block">15:45 hs</span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

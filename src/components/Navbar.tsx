@@ -1,41 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { isAppModuleKey } from '../data/appModules';
+import { NAV_SECTIONS, NavSection, NavSubItem } from '../data/navSections';
 import { CenterSwitcherDropdown } from './centers/CenterSwitcherDropdown';
 import {
-  Kanban,
-  Package,
-  FileText,
-  TrendingUp,
-  Clock,
-  ShieldCheck,
   RotateCcw,
   Store,
-  Layers,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  SlidersHorizontal,
-  ShoppingBag,
-  BarChart3,
-  Users,
-  Building2,
-  Building,
-  CreditCard,
-  Palette,
-  Receipt,
-  Utensils,
-  Calendar,
-  ChefHat,
-  DollarSign,
-  Flame,
   LogOut,
   UserCircle2,
-  MapPin,
-  Globe,
-  Activity,
 } from 'lucide-react';
+
+export type { NavSection, NavSubItem };
 
 interface NavbarProps {
   currentTab: string;
@@ -46,92 +25,6 @@ interface NavbarProps {
   maestrosSubTab?: string | null;
   rrhhSubTab?: string | null;
 }
-
-export interface NavSubItem {
-  id: string;
-  label: string;
-  description: string;
-  icon: any;
-}
-
-export interface NavSection {
-  id: string;
-  label: string;
-  icon: any;
-  items: NavSubItem[];
-}
-
-const NAV_SECTIONS: NavSection[] = [
-  {
-    id: 'gestion_operativa',
-    label: 'Gestión Operativa',
-    icon: SlidersHorizontal,
-    items: [
-      { id: 'kanban', label: 'Tablero Semanal', description: 'Kanban semanal de proveedores & conteos', icon: Kanban },
-      { id: 'items', label: 'Maestro Insumos & Stock', description: 'Catálogo de insumos, límites & precios', icon: Package },
-      { id: 'producciones', label: 'Producciones', description: 'Preparaciones internas, recetas de insumos & costos', icon: ChefHat },
-    ],
-  },
-  {
-    id: 'ventas',
-    label: 'Ventas',
-    icon: Utensils,
-    items: [
-      { id: 'ventas_carta', label: 'Prod. de Venta (Carta)', description: 'Recetas, productos de fabricación & reventa', icon: ChefHat },
-      { id: 'ventas_combos', label: 'Combos', description: 'Combos configurables, secciones, opciones & recargos', icon: Layers },
-      { id: 'ventas_pedidos', label: 'Ventas — Comandas v2.0', description: 'Toma POS táctil, comandas a cocina & cobro dividido', icon: Utensils },
-      { id: 'cocina_kds', label: 'Monitor de Cocina (KDS)', description: 'Pantalla KDS táctil, semáforos, tiempos de preparación & consolidado', icon: Flame },
-      { id: 'ventas_caja', label: 'Ventas — Control de Caja', description: 'Apertura, cierres de turno, retiros & conciliación', icon: CreditCard },
-      { id: 'ventas_cc', label: 'Ventas — Cuenta Corriente', description: 'Cuentas corrientes de clientes, consumos & recibos', icon: Receipt },
-      { id: 'ventas_reservas', label: 'Ventas — Reservas de Mesas', description: 'Gestión de comensales, mesas & reservas', icon: Calendar },
-      { id: 'sales_config', label: 'Ventas — Configuración Comercial', description: 'Mesas físicas, capacidad, tipos de venta & sectores', icon: SlidersHorizontal },
-    ],
-  },
-  {
-    id: 'compras_comprobantes',
-    label: 'Compras y Gastos',
-    icon: ShoppingBag,
-    items: [
-      { id: 'gastos', label: 'Bandeja de Gastos', description: 'Consolidación de egresos, recurrentes & comprobantes', icon: DollarSign },
-      { id: 'inbox', label: 'Bandeja de Pedidos y Pagos', description: 'Órdenes, recepciones, comprobantes & pagos', icon: FileText },
-    ],
-  },
-  {
-    id: 'reportes_control',
-    label: 'Reportes y Control',
-    icon: BarChart3,
-    items: [
-      { id: 'monitor_multicentro', label: 'Monitor Multi-Centro', description: 'Comparativo gerencial de concesiones y marcaciones', icon: Activity },
-      { id: 'dashboard', label: 'Dashboard Compras', description: 'KPIs de compras, variaciones & análisis', icon: TrendingUp },
-      { id: 'audit', label: 'Auditoría & Trazabilidad', description: 'Log de actividades & eventos del sistema', icon: ShieldCheck },
-    ],
-  },
-  {
-    id: 'recursos_humanos',
-    label: 'Recursos Humanos',
-    icon: Users,
-    items: [
-      { id: 'rrhh-empleados', label: 'Empleados', description: 'Fichas, puestos, valor hora & cronogramas', icon: Users },
-      { id: 'rrhh-marcacion', label: 'Marcación', description: 'Registro de reloj & control de asistencia', icon: Clock },
-      { id: 'rrhh-adelantos', label: 'Adelantos / Consumos', description: 'Vales, adelantos & consumos de personal', icon: CreditCard },
-      { id: 'rrhh-liquidaciones', label: 'Liquidaciones', description: 'Cálculo de haberes & horas trabajadas', icon: FileText },
-    ],
-  },
-  {
-    id: 'maestros',
-    label: 'Maestros',
-    icon: Layers,
-    items: [
-      { id: 'maestros-clientes', label: 'Clientes', description: 'Cuentas Corrientes & Ventas', icon: Users },
-      { id: 'maestros-proveedores', label: 'Proveedores', description: 'Fichas Comerciales & Rubros', icon: Building2 },
-      { id: 'maestros-usuarios', label: 'Usuarios y Roles', description: 'Gestión & Matriz de Permisos', icon: ShieldCheck },
-      { id: 'maestros-centros', label: 'Razón Social & Concesiones', description: 'Razón social madre & sucursales', icon: MapPin },
-      { id: 'maestros-depositos', label: 'Depósitos y Almacenes', description: 'Puntos de acopio & ubicaciones', icon: Building },
-      { id: 'maestros-cuentas', label: 'Caja y Cuentas Bancarias', description: 'Cuentas operativas & saldos', icon: CreditCard },
-      { id: 'maestros-branding', label: 'Configuración de Marca', description: 'Colores, logos & UI Sandbox', icon: Palette },
-    ],
-  },
-];
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
@@ -146,6 +39,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isTopNavCollapsed, setIsTopNavCollapsed] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // Cerrar cualquier desplegable abierto (módulos o concesiones) al hacer clic fuera o presionar Escape
+  useEffect(() => {
+    if (!activeDropdown) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-dropdown-container]')) return;
+      setActiveDropdown(null);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveDropdown(null);
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeDropdown]);
 
   const visibleSections = useMemo(() => {
     return NAV_SECTIONS.map((section) => ({
@@ -506,7 +421,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Actions Right (Concesión, Usuario, Cerrar sesión, Reset) */}
           <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             {/* Active Concession Selector / Badge */}
-            <CenterSwitcherDropdown placement="topbar" />
+            <CenterSwitcherDropdown
+              placement="topbar"
+              isOpen={activeDropdown === '__centers__'}
+              onOpenChange={(open) => setActiveDropdown(open ? '__centers__' : null)}
+            />
 
             {/* Authenticated User Pill */}
             <div
@@ -565,8 +484,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               const alignRight = idx >= visibleSections.length - 1;
 
               return (
-                <div key={section.id} className="relative">
+                <div key={section.id} data-dropdown-container="modules" className="relative">
                   <button
+                    type="button"
                     onClick={() => {
                       if (section.items.length === 1) {
                         setCurrentTab(section.items[0].id);
@@ -574,9 +494,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       } else {
                         setActiveDropdown(isDropdownOpen ? null : section.id);
                       }
-                    }}
-                    onMouseEnter={() => {
-                      if (section.items.length > 1) setActiveDropdown(section.id);
                     }}
                     style={getNavItemStyle(isSectionActive)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer ${
@@ -600,7 +517,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {/* Dropdown Menu for Sections with multiple items */}
                   {section.items.length > 1 && isDropdownOpen && (
                     <div
-                      onMouseLeave={() => setActiveDropdown(null)}
                       className={`absolute ${alignRight ? 'right-0' : 'left-0'} mt-1 w-64 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2 z-60 animate-fadeIn space-y-1`}
                     >
                       {section.items.map((item) => {

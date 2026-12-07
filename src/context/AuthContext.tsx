@@ -5,6 +5,7 @@ import { authService } from '../services/authService';
 import { securityService } from '../services/securityService';
 import { APP_MODULES, MODULE_LEVEL_RANK, resolveEffectiveModuleLevel } from '../data/appModules';
 import { AppModuleKey, AppUser, EffectiveModuleLevel, SecurityProfile } from '../types';
+import { LogoutConfirmModal } from '../components/ui/LogoutConfirmModal';
 
 interface AuthContextValue {
   session: Session | null;
@@ -16,7 +17,7 @@ interface AuthContextValue {
   isPasswordRecovery: boolean;
   authError: string | null;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => Promise<void>;
+  logout: (options?: { skipConfirmation?: boolean }) => Promise<void>;
   refreshProfile: () => Promise<void>;
   completePasswordChange: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
   getModuleAccess: (moduleKey: AppModuleKey) => EffectiveModuleLevel;
@@ -38,6 +39,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     typeof window !== 'undefined' && window.location.hash.includes('type=recovery')
   );
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const resolvedAuthUserIdRef = useRef<string | null>(null);
   const isLoggingInRef = useRef(false);
@@ -131,6 +134,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setAppUser(null);
         setActiveProfile(null);
         setIsPasswordRecovery(false);
+        setIsLogoutConfirmOpen(false);
         return;
       }
 
@@ -196,7 +200,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const logout = async () => {
+  const executeLogout = useCallback(async () => {
+    setIsLoggingOut(true);
     resolvedAuthUserIdRef.current = null;
     try {
       Object.keys(sessionStorage).forEach((k) => {
@@ -211,6 +216,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       await authService.signOut();
     } finally {
+      setIsLogoutConfirmOpen(false);
+      setIsLoggingOut(false);
       setSession(null);
       setAuthUser(null);
       setAppUser(null);
@@ -221,7 +228,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
-  };
+  }, []);
+
+  const logout = useCallback(
+    async (options?: { skipConfirmation?: boolean }) => {
+      if (options?.skipConfirmation) {
+        await executeLogout();
+        return;
+      }
+      setIsLogoutConfirmOpen(true);
+    },
+    [executeLogout]
+  );
 
   const completePasswordChange = useCallback(
     async (newPassword: string) => {
@@ -315,6 +333,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }}
     >
       {children}
+      <LogoutConfirmModal
+        isOpen={isLogoutConfirmOpen}
+        isSubmitting={isLoggingOut}
+        userName={appUser?.name}
+        userEmail={appUser?.email || authUser?.email}
+        onConfirm={executeLogout}
+        onCancel={() => {
+          if (!isLoggingOut) setIsLogoutConfirmOpen(false);
+        }}
+      />
     </AuthContext.Provider>
   );
 };

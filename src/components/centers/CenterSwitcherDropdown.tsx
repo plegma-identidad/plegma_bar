@@ -4,13 +4,17 @@ import { MapPin, Globe, ChevronDown, Check, Building2 } from 'lucide-react';
 import { useCenters } from '../../context/CenterContext';
 
 interface CenterSwitcherDropdownProps {
-  placement?: 'topbar' | 'sidebar';
+  placement?: 'topbar' | 'sidebar' | 'mobile';
   collapsed?: boolean;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
   placement = 'topbar',
   collapsed = false,
+  isOpen: controlledIsOpen,
+  onOpenChange,
 }) => {
   const {
     organization,
@@ -23,20 +27,30 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
     selectCenter,
   } = useCenters();
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalIsOpen, setInternalIsOpen] = useState(false);
+  const isControlled = typeof controlledIsOpen === 'boolean';
+  const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
+
+  const setOpen = (next: boolean) => {
+    if (!isControlled) {
+      setInternalIsOpen(next);
+    }
+    onOpenChange?.(next);
+  };
+
   const containerRef = useRef<HTMLDivElement>(null);
 
   const canSwitch = accessibleCenters.length > 1 || allowConsolidatedInCurrentModule;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isControlled) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
+        setInternalIsOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') setInternalIsOpen(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
@@ -44,7 +58,7 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, isControlled]);
 
   if (accessibleCenters.length === 0) return null;
 
@@ -56,7 +70,7 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
 
   const handleSelect = (id: string | 'ALL') => {
     selectCenter(id);
-    setIsOpen(false);
+    setOpen(false);
   };
 
   // Si solo tiene 1 concesión y no puede ver consolidado: badge elegante fijo
@@ -77,16 +91,22 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
   }
 
   return (
-    <div ref={containerRef} className={`relative ${placement === 'sidebar' ? 'w-full' : ''}`}>
+    <div
+      ref={containerRef}
+      data-dropdown-container="centers"
+      className={`relative ${placement === 'sidebar' || placement === 'mobile' ? 'w-full' : ''}`}
+    >
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => setOpen(!isOpen)}
         title={currentLabel}
         className={`flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer border ${
           placement === 'sidebar'
             ? collapsed
               ? 'w-full justify-center p-2.5 rounded-xl'
               : 'w-full px-3 py-2 rounded-xl'
+            : placement === 'mobile'
+            ? 'w-full px-3 py-2 rounded-xl'
             : 'px-3 py-1.5 rounded-xl max-w-[230px] sm:max-w-[260px]'
         } ${
           isOpen
@@ -139,12 +159,14 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: placement === 'sidebar' ? 6 : -6, scale: 0.98 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
-            className={`absolute z-50 w-72 bg-white rounded-2xl border border-slate-200 shadow-2xl shadow-slate-950/25 overflow-hidden text-slate-900 ${
+            className={`absolute z-50 bg-white rounded-2xl border border-slate-200 shadow-2xl shadow-slate-950/25 overflow-hidden text-slate-900 ${
               placement === 'sidebar'
                 ? collapsed
-                  ? 'left-full bottom-0 ml-2'
-                  : 'left-0 bottom-full mb-2'
-                : 'right-0 top-full mt-2'
+                  ? 'w-72 left-full bottom-0 ml-2'
+                  : 'w-72 left-0 bottom-full mb-2'
+                : placement === 'mobile'
+                ? 'left-0 right-0 w-full top-full mt-2'
+                : 'w-72 max-w-[calc(100vw-2rem)] right-0 top-full mt-2'
             }`}
           >
             {/* Header Razón Social */}

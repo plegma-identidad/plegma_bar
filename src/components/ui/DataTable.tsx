@@ -55,16 +55,37 @@ export function StandardDataTable<T>({
 
   const safeData = Array.isArray(data) ? data : [];
 
+  const normalizeText = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const normalizeCompact = (value: string) =>
+    normalizeText(value).replace(/[.\-\s]/g, '');
+
+  const trimmedSearch = search.trim();
+  const normalizedQuery = normalizeText(trimmedSearch);
+  const compactQuery = normalizeCompact(trimmedSearch);
+
   // Filter
   const filteredData = safeData.filter((item) => {
     if (!item) return false;
-    if (!search.trim()) return true;
+    if (!trimmedSearch) return true;
     try {
-      if (searchFilterKey) {
-        const filterStr = searchFilterKey(item) || '';
-        return filterStr.toLowerCase().includes(search.toLowerCase());
+      const rawFilterStr = searchFilterKey
+        ? String(searchFilterKey(item) || '')
+        : JSON.stringify(item);
+
+      if (normalizeText(rawFilterStr).includes(normalizedQuery)) {
+        return true;
       }
-      return JSON.stringify(item).toLowerCase().includes(search.toLowerCase());
+
+      if (compactQuery && normalizeCompact(rawFilterStr).includes(compactQuery)) {
+        return true;
+      }
+
+      return false;
     } catch (e) {
       return false;
     }

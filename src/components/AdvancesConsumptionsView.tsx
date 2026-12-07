@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
+import { findOwnEmployee, isHrAdminUser, isOwnHrRecord } from '../lib/hrAccess';
 import {
   EmployeeAdvance,
   EmployeeConsumption,
@@ -46,11 +48,44 @@ export const AdvancesConsumptionsView: React.FC = () => {
     voidAdvance,
     showToast,
   } = useApp();
+  const { appUser, activeProfile, activeRoleName } = useAuth();
+
+  const isAdmin = useMemo(
+    () => isHrAdminUser(appUser, activeProfile, activeRoleName),
+    [appUser, activeProfile, activeRoleName]
+  );
+
+  const ownEmployee = useMemo(
+    () => findOwnEmployee(appUser, employees),
+    [appUser, employees]
+  );
+
+  const scopedEmployees = useMemo(() => {
+    if (isAdmin) return employees;
+    return ownEmployee ? [ownEmployee] : [];
+  }, [isAdmin, employees, ownEmployee]);
+
+  const scopedAdvances = useMemo(() => {
+    if (isAdmin) return employeeAdvances;
+    return employeeAdvances.filter((a) => isOwnHrRecord(a, ownEmployee, appUser));
+  }, [isAdmin, employeeAdvances, ownEmployee, appUser]);
+
+  const scopedConsumptions = useMemo(() => {
+    if (isAdmin) return employeeConsumptions;
+    return employeeConsumptions.filter((c) => isOwnHrRecord(c, ownEmployee, appUser));
+  }, [isAdmin, employeeConsumptions, ownEmployee, appUser]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
   const [activeTab, setActiveTab] = useState<'adelantos' | 'consumos'>('adelantos');
   const [advanceToVoid, setAdvanceToVoid] = useState<EmployeeAdvance | null>(null);
+
+  // Para usuarios no administradores, mostrar directamente su propia ficha
+  useEffect(() => {
+    if (!isAdmin) {
+      setSelectedEmployee(ownEmployee);
+    }
+  }, [isAdmin, ownEmployee]);
 
   // Modals state
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
@@ -58,13 +93,13 @@ export const AdvancesConsumptionsView: React.FC = () => {
   const [viewingInstallmentsAdvance, setViewingInstallmentsAdvance] = useState<EmployeeAdvance | null>(null);
 
   // Group summary per employee
-  const summaryRows: SummaryRow[] = employees.map((emp) => {
-    const empAdvances = employeeAdvances.filter(
+  const summaryRows: SummaryRow[] = scopedEmployees.map((emp) => {
+    const empAdvances = scopedAdvances.filter(
       (a) => a.employeeId === emp.id && a.status !== 'Anulado'
     );
     const totalAdvPending = empAdvances.reduce((sum, a) => sum + (a.pendingBalance || 0), 0);
 
-    const empConsumptions = employeeConsumptions.filter(
+    const empConsumptions = scopedConsumptions.filter(
       (c) => c.employeeId === emp.id && c.status === 'Pendiente'
     );
     const totalCsmPending = empConsumptions.reduce((sum, c) => sum + (c.amount || 0), 0);
@@ -86,9 +121,17 @@ export const AdvancesConsumptionsView: React.FC = () => {
     );
   });
 
-  // KPI Calculations
-  const grandTotalAdvPending = summaryRows.reduce((sum, r) => sum + r.totalAdvancesPending, 0);
-  const grandTotalCsmPending = summaryRows.reduce((sum, r) => sum + r.totalConsumptionsPending, 0);
+  // KPI Calculations (solo propios si no es administrador)
+  const grandTotalAdvPending = isAdmin
+    ? summaryRows.reduce((sum, r) => sum + r.totalAdvancesPending, 0)
+    : scopedAdvances
+        .filter((a) => a.status !== 'Anulado')
+        .reduce((sum, a) => sum + (a.pendingBalance || 0), 0);
+  const grandTotalCsmPending = isAdmin
+    ? summaryRows.reduce((sum, r) => sum + r.totalConsumptionsPending, 0)
+    : scopedConsumptions
+        .filter((c) => c.status === 'Pendiente')
+        .reduce((sum, c) => sum + (c.amount || 0), 0);
   const grandTotalPending = grandTotalAdvPending + grandTotalCsmPending;
   const employeesWithPending = summaryRows.filter((r) => r.totalPendingToDeduct > 0).length;
 
@@ -124,12 +167,18 @@ export const AdvancesConsumptionsView: React.FC = () => {
   };
 
   // Selected Employee records
-  const selectedEmployeeAdvances = selectedEmployee
-    ? employeeAdvances.filter((a) => a.employeeId === selectedEmployee.id)
+  const activeSelectedEmployee = isAdmin ? selectedEmployee : ownEmployee;
+
+  const selectedEmployeeAdvances = activeSelectedEmployee
+    ? scopedAdvances.filter((a) => a.employeeId === activeSelectedEmployee.id)
+    : !isAdmin
+    ? scopedAdvances
     : [];
 
-  const selectedEmployeeConsumptions = selectedEmployee
-    ? employeeConsumptions.filter((c) => c.employeeId === selectedEmployee.id)
+  const selectedEmployeeConsumptions = activeSelectedEmployee
+    ? scopedConsumptions.filter((c) => c.employeeId === activeSelectedEmployee.id)
+    : !isAdmin
+    ? scopedConsumptions
     : [];
 
   // Table Columns for Main Summary
@@ -208,24 +257,37 @@ export const AdvancesConsumptionsView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <CreditCard className="w-6 h-6 text-rose-600" />
-            <span>Recursos Humanos — Adelantos & Consumos</span>
+            <span>
+              {isAdmin
+                ? 'Recursos Humanos — Adelantos & Consumos'
+                : 'Mis Adelantos & Consumos'}
+            </span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gestión de vales de sueldo, cuotas pendientes y consumos de personal a descontar en liquidaciones.
+            {isAdmin
+              ? 'Gestión de vales de sueldo, cuotas pendientes y consumos de personal a descontar en liquidaciones.'
+              : 'Consulta personal de tus vales de sueldo, cuotas y consumos a descontar en liquidaciones.'}
           </p>
         </div>
 
-        <button
-          onClick={() => handleOpenNewAdvance(selectedEmployee || undefined)}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nuevo Adelanto</span>
-        </button>
+        {isAdmin ? (
+          <button
+            onClick={() => handleOpenNewAdvance(selectedEmployee || undefined)}
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo Adelanto</span>
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold self-start md:self-auto">
+            <Info className="w-3.5 h-3.5 text-[#e84b73]" />
+            <span>Vista personal — Solo tu información</span>
+          </span>
+        )}
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
         <div className="bg-white p-5 rounded-2xl border border-rose-200 bg-rose-50/20 shadow-2xs">
           <span className="text-xs text-rose-700 font-bold uppercase tracking-wider block">
             Adelantos Pendientes
@@ -248,7 +310,7 @@ export const AdvancesConsumptionsView: React.FC = () => {
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
           <span className="text-xs text-slate-400 font-bold uppercase tracking-wider block">
-            Total Pendiente General
+            {isAdmin ? 'Total Pendiente General' : 'Tu Total Pendiente'}
           </span>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">
             $ {grandTotalPending.toLocaleString('es-AR')}
@@ -256,17 +318,34 @@ export const AdvancesConsumptionsView: React.FC = () => {
           <span className="text-[11px] text-slate-500 mt-1 block">Suma a descontar</span>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-indigo-200 bg-indigo-50/20 shadow-2xs">
-          <span className="text-xs text-indigo-700 font-bold uppercase tracking-wider block">
-            Empleados con Deuda
-          </span>
-          <div className="text-2xl font-black text-indigo-900 mt-1">{employeesWithPending}</div>
-          <span className="text-[11px] text-indigo-700 font-semibold mt-1 block">Con saldos pendientes</span>
-        </div>
+        {isAdmin && (
+          <div className="bg-white p-5 rounded-2xl border border-indigo-200 bg-indigo-50/20 shadow-2xs">
+            <span className="text-xs text-indigo-700 font-bold uppercase tracking-wider block">
+              Empleados con Deuda
+            </span>
+            <div className="text-2xl font-black text-indigo-900 mt-1">{employeesWithPending}</div>
+            <span className="text-[11px] text-indigo-700 font-semibold mt-1 block">Con saldos pendientes</span>
+          </div>
+        )}
       </div>
 
-      {/* VISTA 1: RESUMEN POR EMPLEADO */}
-      {!selectedEmployee && (
+      {/* Aviso si un usuario no admin no tiene legajo de empleado asociado */}
+      {!isAdmin && !ownEmployee && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-start gap-3 text-amber-900 text-xs">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-extrabold">Tu usuario aún no está vinculado a un legajo de empleado</p>
+            <p className="mt-0.5 text-amber-800">
+              No se encontró un empleado asociado a <strong>{appUser?.email}</strong>
+              {appUser?.dni ? ` (DNI ${appUser.dni})` : ''}. Pedile a un administrador que vincule tu usuario desde{' '}
+              <strong>RRHH → Empleados</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* VISTA 1: RESUMEN POR EMPLEADO (solo para Administradores) */}
+      {isAdmin && !selectedEmployee && (
         <StandardDataTable
           title="Vista Principal — Resumen por Empleado"
           subtitle="Consulte el acumulado de vales, consumos y saldos pendientes."
@@ -279,36 +358,40 @@ export const AdvancesConsumptionsView: React.FC = () => {
       )}
 
       {/* VISTA 2: DETALLE INDIVIDUAL DE UN EMPLEADO */}
-      {selectedEmployee && (
+      {activeSelectedEmployee && (
         <div className="space-y-6">
           {/* Back Navigation & Employee Header Banner */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setSelectedEmployee(null)}
-                className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700 font-bold transition"
-                title="Volver a la vista principal"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedEmployee(null)}
+                  className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700 font-bold transition cursor-pointer"
+                  title="Volver a la vista principal"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
-                  <span>Detalle de Movimientos: {selectedEmployee.name}</span>
+                  <span>Detalle de Movimientos: {activeSelectedEmployee.name}</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  DNI: {selectedEmployee.dni} • Puesto: {selectedEmployee.position}
+                  DNI: {activeSelectedEmployee.dni} • Puesto: {activeSelectedEmployee.position}
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={() => handleOpenNewAdvance(selectedEmployee)}
-              className="flex items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-md transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Adelanto para {selectedEmployee.name.split(' ')[0]}</span>
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => handleOpenNewAdvance(activeSelectedEmployee)}
+                className="flex items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo Adelanto para {activeSelectedEmployee.name.split(' ')[0]}</span>
+              </button>
+            )}
           </div>
 
           {/* Sub-Tabs: Adelantos vs Consumos */}
@@ -400,37 +483,41 @@ export const AdvancesConsumptionsView: React.FC = () => {
                                 <div className="flex items-center justify-center gap-1.5">
                                   <button
                                     onClick={() => setViewingInstallmentsAdvance(adv)}
-                                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition"
+                                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
                                     title="Ver Cuotas"
                                   >
                                     <Layers className="w-3.5 h-3.5" />
                                   </button>
 
-                                  <button
-                                    onClick={() => handleEditAdvance(adv)}
-                                    disabled={adv.status === 'Descontado'}
-                                    className={`p-1.5 rounded-lg transition ${
-                                      adv.status === 'Descontado'
-                                        ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
-                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                                    }`}
-                                    title="Editar Adelanto"
-                                  >
-                                    <Edit className="w-3.5 h-3.5" />
-                                  </button>
+                                  {isAdmin && (
+                                    <>
+                                      <button
+                                        onClick={() => handleEditAdvance(adv)}
+                                        disabled={adv.status === 'Descontado'}
+                                        className={`p-1.5 rounded-lg transition ${
+                                          adv.status === 'Descontado'
+                                            ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
+                                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer'
+                                        }`}
+                                        title="Editar Adelanto"
+                                      >
+                                        <Edit className="w-3.5 h-3.5" />
+                                      </button>
 
-                                  <button
-                                    onClick={() => handleVoidAdvance(adv)}
-                                    disabled={adv.status === 'Descontado' || adv.status === 'Anulado'}
-                                    className={`p-1.5 rounded-lg transition ${
-                                      adv.status === 'Descontado' || adv.status === 'Anulado'
-                                        ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
-                                        : 'bg-rose-50 hover:bg-rose-100 text-rose-600'
-                                    }`}
-                                    title="Anular Adelanto"
-                                  >
-                                    <Ban className="w-3.5 h-3.5" />
-                                  </button>
+                                      <button
+                                        onClick={() => handleVoidAdvance(adv)}
+                                        disabled={adv.status === 'Descontado' || adv.status === 'Anulado'}
+                                        className={`p-1.5 rounded-lg transition ${
+                                          adv.status === 'Descontado' || adv.status === 'Anulado'
+                                            ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
+                                            : 'bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer'
+                                        }`}
+                                        title="Anular Adelanto"
+                                      >
+                                        <Ban className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </td>
                             </tr>

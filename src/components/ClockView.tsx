@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useCenters } from '../context/CenterContext';
+import { findOwnEmployee, isHrAdminUser, isOwnHrRecord } from '../lib/hrAccess';
 import { ClockRecord, ClockState } from '../types';
 import { ClockCorrectionModal } from './ClockCorrectionModal';
 import { ClockConfirmModal } from './ClockConfirmModal';
@@ -28,14 +30,33 @@ import {
 
 export const ClockView: React.FC = () => {
   const { clockRecords, allClockRecords, employees, clockIn, clockOut, branding, showToast } = useApp();
+  const { appUser, activeProfile, activeRoleName } = useAuth();
   const { activeCenter, accessibleCenters, canUseConsolidatedView } = useCenters();
 
-  // Mode: 'empleado' (Terminal Operativa) vs 'admin' (Control)
+  const isAdmin = useMemo(
+    () => isHrAdminUser(appUser, activeProfile, activeRoleName),
+    [appUser, activeProfile, activeRoleName]
+  );
+
+  const ownEmployee = useMemo(
+    () => findOwnEmployee(appUser, employees),
+    [appUser, employees]
+  );
+
+  // Mode: 'empleado' (Terminal Operativa) vs 'admin' (Control / Mis Marcaciones)
   const [viewMode, setViewMode] = useState<'empleado' | 'admin'>('empleado');
   const [adminShowAllCenters, setAdminShowAllCenters] = useState<boolean>(false);
 
   // Form State - Vista Empleado
-  const [dniInput, setDniInput] = useState('');
+  const [dniInput, setDniInput] = useState(() =>
+    isAdmin ? '' : ownEmployee?.dni || appUser?.dni || ''
+  );
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setDniInput(ownEmployee?.dni || appUser?.dni || '');
+    }
+  }, [isAdmin, ownEmployee, appUser]);
   const [feedbackMessage, setFeedbackMessage] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
@@ -51,22 +72,35 @@ export const ClockView: React.FC = () => {
     checkInTime?: string;
   } | null>(null);
 
-  // Filters State - Vista Admin
+  // Filters State - Vista Admin / Historial
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedState, setSelectedState] = useState<string>('todas');
 
   // Modal State
   const [editingRecord, setEditingRecord] = useState<ClockRecord | null>(null);
 
-  // Auto-find employee when typing DNI
-  const cleanDni = dniInput.trim();
-  const matchedEmployee = employees.find((e) => e.dni === cleanDni);
+  // Auto-find employee when typing DNI (no-admin queda restringido a su propio legajo)
+  const cleanDni = (isAdmin ? dniInput : ownEmployee?.dni || appUser?.dni || '').trim();
+  const matchedEmployee = isAdmin
+    ? employees.find((e) => e.dni === cleanDni)
+    : ownEmployee || undefined;
   const openRecordForEmployee = cleanDni
-    ? clockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta')
+    ? clockRecords.find(
+        (r) =>
+          r.state === 'Abierta' &&
+          (isAdmin ? r.dni === cleanDni : isOwnHrRecord(r, ownEmployee, appUser))
+      )
     : undefined;
 
-  // Active open clock records for employees
-  const activeClockRecords = clockRecords.filter((r) => r.state === 'Abierta');
+  // Active open clock records (solo propios si no es administrador)
+  const activeClockRecords = useMemo(
+    () =>
+      clockRecords.filter(
+        (r) =>
+          r.state === 'Abierta' && (isAdmin || isOwnHrRecord(r, ownEmployee, appUser))
+      ),
+    [clockRecords, isAdmin, ownEmployee, appUser]
+  );
 
   const handleOpenClockInModal = () => {
     if (!cleanDni) {
@@ -112,7 +146,7 @@ export const ClockView: React.FC = () => {
     if (result.success) {
       setFeedbackMessage({ type: 'success', text: result.message });
       showToast(result.message, 'success');
-      setDniInput('');
+      if (isAdmin) setDniInput('');
       setTimeout(() => setFeedbackMessage(null), 5000);
     } else {
       setFeedbackMessage({ type: 'error', text: result.message });
@@ -126,7 +160,7 @@ export const ClockView: React.FC = () => {
     if (result.success) {
       setFeedbackMessage({ type: 'success', text: result.message });
       showToast(result.message, 'success');
-      setDniInput('');
+      if (isAdmin) setDniInput('');
       setTimeout(() => setFeedbackMessage(null), 5000);
     } else {
       setFeedbackMessage({ type: 'error', text: result.message });
@@ -165,10 +199,18 @@ export const ClockView: React.FC = () => {
     }
   };
 
-  const adminSourceRecords =
+  const baseHistoryRecords =
     adminShowAllCenters && (canUseConsolidatedView || accessibleCenters.length > 1)
       ? allClockRecords
       : clockRecords;
+
+  const adminSourceRecords = useMemo(
+    () =>
+      isAdmin
+        ? baseHistoryRecords
+        : baseHistoryRecords.filter((r) => isOwnHrRecord(r, ownEmployee, appUser)),
+    [baseHistoryRecords, isAdmin, ownEmployee, appUser]
+  );
 
   // Export records to CSV
   const handleExportCSV = () => {
@@ -337,23 +379,27 @@ export const ClockView: React.FC = () => {
         );
       },
     },
-    {
-      key: 'actions',
-      header: 'Acciones',
-      align: 'center',
-      render: (r) => (
-        <div className="flex items-center justify-center gap-1.5">
-          <button
-            onClick={() => setEditingRecord(r)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] rounded-xl transition shadow-xs"
-            title="Corregir / Auditar Marcación"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-            <span>Corregir</span>
-          </button>
-        </div>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: 'actions',
+            header: 'Acciones',
+            align: 'center' as const,
+            render: (r: ClockRecord) => (
+              <div className="flex items-center justify-center gap-1.5">
+                <button
+                  onClick={() => setEditingRecord(r)}
+                  className="flex items-center gap-1 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] rounded-xl transition shadow-xs cursor-pointer"
+                  title="Corregir / Auditar Marcación"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Corregir</span>
+                </button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -388,14 +434,14 @@ export const ClockView: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('admin')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
               viewMode === 'admin'
                 ? 'bg-slate-900 text-white shadow-md'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Vista Administrador (Control)</span>
+            <span>{isAdmin ? 'Vista Administrador (Control)' : 'Mis Marcaciones (Historial)'}</span>
           </button>
         </div>
       </div>
@@ -434,18 +480,22 @@ export const ClockView: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <label className="font-extrabold text-slate-800 text-xs block mb-1">
-                    Ingrese su DNI <span className="text-rose-600">*</span>:
+                    {isAdmin ? 'Ingrese su DNI' : 'Tu DNI registrado'}{' '}
+                    <span className="text-rose-600">*</span>:
                   </label>
                   <div className="relative">
                     <input
                       type="text"
-                      value={dniInput}
+                      value={cleanDni}
+                      readOnly={!isAdmin}
+                      disabled={!isAdmin}
                       onChange={(e) => {
+                        if (!isAdmin) return;
                         setDniInput(e.target.value);
                         setFeedbackMessage(null);
                       }}
                       placeholder="Ej.: 42893400"
-                      className="w-full p-4 pl-12 bg-slate-50 border-2 border-slate-200 focus:border-rose-500 rounded-2xl text-lg font-mono font-black text-slate-900 focus:outline-none transition"
+                      className="w-full p-4 pl-12 bg-slate-50 border-2 border-slate-200 focus:border-rose-500 rounded-2xl text-lg font-mono font-black text-slate-900 focus:outline-none disabled:opacity-80 disabled:bg-slate-100 transition"
                     />
                     <Search className="w-6 h-6 text-slate-400 absolute left-4 top-4" />
                   </div>
@@ -554,9 +604,13 @@ export const ClockView: React.FC = () => {
               <div>
                 <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
                   <Clock className="w-4.5 h-4.5 text-indigo-600" />
-                  <span>Ingresos Registrados Activos</span>
+                  <span>{isAdmin ? 'Ingresos Registrados Activos' : 'Tu Ingreso Activo'}</span>
                 </h3>
-                <p className="text-[11px] text-slate-500">Colaboradores actualmente en jornada de trabajo.</p>
+                <p className="text-[11px] text-slate-500">
+                  {isAdmin
+                    ? 'Colaboradores actualmente en jornada de trabajo.'
+                    : 'Estado de tu jornada actual en curso.'}
+                </p>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-900 font-extrabold text-xs border border-indigo-200">
                 {activeClockRecords.length} Activos
@@ -666,13 +720,19 @@ export const ClockView: React.FC = () => {
 
           {/* Data Table */}
           <StandardDataTable
-            title="Historial de Marcaciones & Auditoría"
-            subtitle="Consulte, corrija y exporte los registros de asistencia."
+            title={isAdmin ? 'Historial de Marcaciones & Auditoría' : 'Mi Historial de Marcaciones'}
+            subtitle={
+              isAdmin
+                ? 'Consulte, corrija y exporte los registros de asistencia.'
+                : 'Consulte y exporte únicamente sus registros de asistencia.'
+            }
             data={filteredRecords}
             columns={columns}
             keyExtractor={(r) => r.id}
-            searchPlaceholder="Buscar por DNI, empleado o concesión..."
-            searchFilterKey={(r) => `${r.dni} ${r.employeeName} ${r.centerName || ''}`}
+            searchPlaceholder={
+              isAdmin ? 'Buscar por DNI, empleado o concesión...' : 'Buscar por fecha o concesión...'
+            }
+            searchFilterKey={(r) => `${r.dni} ${r.employeeName} ${r.centerName || ''} ${r.checkIn}`}
             headerActions={
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 {(canUseConsolidatedView || accessibleCenters.length > 1) && (

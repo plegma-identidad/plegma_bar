@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
+import { findOwnEmployee, isHrAdminUser, isOwnHrRecord } from '../lib/hrAccess';
 import { Payrun, PayrunEmployeeDetail, PayrunStatus, EmployeePayrunStatus } from '../types';
 import { PayrunModal } from './PayrunModal';
 import { PayrunReceiptModal } from './PayrunReceiptModal';
@@ -26,7 +28,55 @@ import {
 } from 'lucide-react';
 
 export const PayrunsView: React.FC = () => {
-  const { payruns, voidPayrun, showToast } = useApp();
+  const { payruns, employees, voidPayrun, showToast } = useApp();
+  const { appUser, activeProfile, activeRoleName } = useAuth();
+
+  const isAdmin = useMemo(
+    () => isHrAdminUser(appUser, activeProfile, activeRoleName),
+    [appUser, activeProfile, activeRoleName]
+  );
+
+  const ownEmployee = useMemo(
+    () => findOwnEmployee(appUser, employees),
+    [appUser, employees]
+  );
+
+  // Para perfiles no administradores: mostrar solo liquidaciones propias con sus montos individuales
+  const scopedPayruns = useMemo<Payrun[]>(() => {
+    if (isAdmin) return payruns;
+
+    return payruns
+      .map((payrun) => {
+        const ownDetails = payrun.employeesDetails.filter((d) =>
+          isOwnHrRecord(d, ownEmployee, appUser)
+        );
+        if (ownDetails.length === 0) return null;
+
+        const ownTotalToPay = ownDetails.reduce((s, d) => s + (d.netAmount || 0), 0);
+        const ownTotalPaid = ownDetails.reduce((s, d) => s + (d.paidAmount || 0), 0);
+        const ownTotalPending = ownDetails.reduce((s, d) => s + (d.pendingAmount || 0), 0);
+
+        const ownStatus: PayrunStatus =
+          payrun.status === 'Anulada'
+            ? 'Anulada'
+            : ownDetails.every((d) => d.status === 'Pagado')
+            ? 'Liquidada'
+            : ownDetails.some((d) => d.status === 'Pagado' || d.status === 'En proceso')
+            ? 'En curso'
+            : 'Pendiente';
+
+        return {
+          ...payrun,
+          employeeCount: ownDetails.length,
+          totalToPay: ownTotalToPay,
+          totalPaid: ownTotalPaid,
+          totalPending: ownTotalPending,
+          status: ownStatus,
+          employeesDetails: ownDetails,
+        };
+      })
+      .filter((p): p is Payrun => p !== null);
+  }, [isAdmin, payruns, ownEmployee, appUser]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -44,11 +94,11 @@ export const PayrunsView: React.FC = () => {
 
   // Active payrun (live synchronized state)
   const currentPayrun = selectedPayrun
-    ? payruns.find((p) => p.id === selectedPayrun.id) || selectedPayrun
+    ? scopedPayruns.find((p) => p.id === selectedPayrun.id) || null
     : null;
 
   // Filtered Payruns for Main Table
-  const filteredPayruns = payruns.filter((p) => {
+  const filteredPayruns = scopedPayruns.filter((p) => {
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
@@ -59,10 +109,10 @@ export const PayrunsView: React.FC = () => {
     );
   });
 
-  // KPI Calculations across all payruns
-  const grandTotalToPay = payruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalToPay : 0), 0);
-  const grandTotalPaid = payruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalPaid : 0), 0);
-  const grandTotalPending = payruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalPending : 0), 0);
+  // KPI Calculations (solo propios si no es administrador)
+  const grandTotalToPay = scopedPayruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalToPay : 0), 0);
+  const grandTotalPaid = scopedPayruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalPaid : 0), 0);
+  const grandTotalPending = scopedPayruns.reduce((sum, p) => sum + (p.status !== 'Anulada' ? p.totalPending : 0), 0);
 
   const handleVoidPayrun = (payrun: Payrun) => {
     setPayrunToVoid(payrun);
@@ -94,15 +144,19 @@ export const PayrunsView: React.FC = () => {
       sortable: true,
       render: (p) => <span className="font-mono text-slate-800 font-bold">{p.endDate}</span>,
     },
-    {
-      key: 'employeeCount',
-      header: 'Empleados',
-      sortable: true,
-      align: 'center',
-      render: (p) => (
-        <span className="font-mono font-bold text-slate-700">{p.employeeCount}</span>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: 'employeeCount',
+            header: 'Empleados',
+            sortable: true,
+            align: 'center' as const,
+            render: (p: Payrun) => (
+              <span className="font-mono font-bold text-slate-700">{p.employeeCount}</span>
+            ),
+          },
+        ]
+      : []),
     {
       key: 'totalToPay',
       header: 'Total a Liquidar',
@@ -184,36 +238,51 @@ export const PayrunsView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-6 h-6 text-rose-600" />
-            <span>Recursos Humanos — Liquidaciones de Sueldos</span>
+            <span>
+              {isAdmin
+                ? 'Recursos Humanos — Liquidaciones de Sueldos'
+                : 'Mis Liquidaciones y Recibos de Sueldo'}
+            </span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Creación, procesamiento de nómina, recibos de sueldo y control financiero de haberes.
+            {isAdmin
+              ? 'Creación, procesamiento de nómina, recibos de sueldo y control financiero de haberes.'
+              : 'Consulta personal de tus liquidaciones de haberes y recibos de sueldo.'}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsHelpOpen(true)}
-            className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition"
-            title="Ayuda del módulo"
-          >
-            <HelpCircle className="w-5 h-5" />
-          </button>
-          <button
-            onClick={handleExportExcel}
-            className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-extrabold text-xs rounded-xl transition"
-          >
-            <Download className="w-4 h-4 text-slate-500" />
-            <span>Exportar Excel</span>
-          </button>
+          {isAdmin ? (
+            <>
+              <button
+                onClick={() => setIsHelpOpen(true)}
+                className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition cursor-pointer"
+                title="Ayuda del módulo"
+              >
+                <HelpCircle className="w-5 h-5" />
+              </button>
+              <button
+                onClick={handleExportExcel}
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-extrabold text-xs rounded-xl transition cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-slate-500" />
+                <span>Exportar Excel</span>
+              </button>
 
-          <button
-            onClick={() => setIsPayrunModalOpen(true)}
-            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nueva Liquidación</span>
-          </button>
+              <button
+                onClick={() => setIsPayrunModalOpen(true)}
+                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nueva Liquidación</span>
+              </button>
+            </>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold">
+              <UserCheck className="w-3.5 h-3.5 text-[#e84b73]" />
+              <span>Vista personal — Solo tu información</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -301,18 +370,20 @@ export const PayrunsView: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleVoidPayrun(currentPayrun)}
-                disabled={currentPayrun.status === 'Anulada'}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs rounded-xl border border-rose-200 transition disabled:opacity-50"
-              >
-                <Ban className="w-4 h-4" />
-                <span>Anular Liquidación</span>
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => handleVoidPayrun(currentPayrun)}
+                  disabled={currentPayrun.status === 'Anulada'}
+                  className="flex items-center justify-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs rounded-xl border border-rose-200 transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Ban className="w-4 h-4" />
+                  <span>Anular Liquidación</span>
+                </button>
+              )}
 
               <button
                 onClick={() => setSelectedPayrun(null)}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl transition"
+                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl transition cursor-pointer"
               >
                 <span>Volver al Listado</span>
               </button>
@@ -412,7 +483,7 @@ export const PayrunsView: React.FC = () => {
                                 <span>Reimprimir Recibo</span>
                               </>
                             ) : (
-                              <span>Ver Recibo / Pagar</span>
+                              <span>{isAdmin ? 'Ver Recibo / Pagar' : 'Ver Recibo'}</span>
                             )}
                           </button>
                         </td>
@@ -458,13 +529,14 @@ export const PayrunsView: React.FC = () => {
       )}
 
       {/* Modal Nueva Liquidación */}
-      {isPayrunModalOpen && <PayrunModal onClose={() => setIsPayrunModalOpen(false)} />}
+      {isAdmin && isPayrunModalOpen && <PayrunModal onClose={() => setIsPayrunModalOpen(false)} />}
 
       {/* Modal Recibo de Sueldo de Empleado */}
       {viewingEmployeeReceipt && (
         <PayrunReceiptModal
           payrun={viewingEmployeeReceipt.payrun}
           employeeDetail={viewingEmployeeReceipt.detail}
+          readOnly={!isAdmin}
           onClose={() => setViewingEmployeeReceipt(null)}
         />
       )}
