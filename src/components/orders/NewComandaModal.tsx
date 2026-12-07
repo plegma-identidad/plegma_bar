@@ -159,19 +159,19 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 animate-fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col border border-slate-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-hidden flex flex-col border border-slate-200">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shadow-md">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black">
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shadow-md shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shrink-0">
               <Utensils className="w-5 h-5" />
             </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">
+            <div className="min-w-0">
+              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
                 Paso {step} de 2
               </span>
-              <h2 className="text-lg font-black tracking-tight">
+              <h2 className="text-base sm:text-lg font-black tracking-tight leading-tight truncate">
                 {step === 1 ? 'Apertura de Nueva Comanda' : `Asignar Datos (${selectedSaleType?.name || 'Venta'})`}
               </h2>
             </div>
@@ -179,14 +179,14 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
           >
-            <X className="w-6 h-6" />
+            <X className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
           {error && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -210,24 +210,24 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
                       key={st.id}
                       type="button"
                       onClick={() => setSelectedSaleTypeId(st.id)}
-                      className={`p-4 rounded-2xl border text-left flex items-center justify-between transition-all ${
+                      className={`p-3.5 sm:p-4 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                         isSelected
                           ? 'border-amber-500 bg-amber-50 shadow-sm text-slate-950 font-black'
                           : 'border-slate-200 bg-white hover:border-slate-300 text-slate-800 font-bold'
                       }`}
                     >
-                      <div className="flex items-center space-x-3">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isSelected ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-100 text-slate-600'}`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isSelected ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-100 text-slate-600'}`}>
                           <Icon className="w-5 h-5" />
                         </div>
-                        <div>
-                          <p className="text-sm font-black">{st.name}</p>
+                        <div className="min-w-0">
+                          <p className="text-sm font-black truncate">{st.name}</p>
                           <p className="text-[11px] text-slate-500 font-medium">
                             {st.requiresTable ? 'Requiere Mesa' : st.requiresClient ? 'Requiere Cliente' : 'Carga Rápida'}
                           </p>
                         </div>
                       </div>
-                      {isSelected && <CheckCircle2 className="w-5 h-5 text-amber-600" />}
+                      {isSelected && <CheckCircle2 className="w-5 h-5 text-amber-600 shrink-0" />}
                     </button>
                   );
                 })}
@@ -313,18 +313,18 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-          <Button variant="outline" onClick={step === 2 ? () => setStep(1) : onClose}>
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+          <Button variant="outline" size="sm" onClick={step === 2 ? () => setStep(1) : onClose} className="shrink-0">
             {step === 2 ? 'Atrás' : 'Cancelar'}
           </Button>
 
           {step === 1 ? (
-            <Button variant="primary" onClick={handleNextStep} rightIcon={<ArrowRight className="w-4 h-4" />}>
+            <Button variant="primary" size="sm" onClick={handleNextStep} rightIcon={<ArrowRight className="w-4 h-4" />} className="whitespace-nowrap">
               Continuar al Paso 2
             </Button>
           ) : (
-            <Button variant="primary" onClick={handleSubmit} leftIcon={<CheckCircle2 className="w-4 h-4" />}>
-              Iniciar Carga de Comanda
+            <Button variant="primary" size="sm" onClick={handleSubmit} leftIcon={<CheckCircle2 className="w-4 h-4" />} className="whitespace-nowrap">
+              Iniciar Comanda
             </Button>
           )}
         </div>

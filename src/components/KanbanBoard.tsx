@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import { Provider, DayOfWeek, ProcessState } from '../types';
 import { DEFAULT_RUBROS } from '../data/initialData';
 import {
@@ -266,15 +267,19 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         </div>
       </div>
 
-      {/* Mobile Day Switcher Tabs (Only visible on small screens) */}
-      <div className="flex lg:hidden overflow-x-auto gap-2 pb-2 scrollbar-none w-full touch-pan-x min-w-0 flex-nowrap">
+      {/* Mobile Day Switcher Tabs (Carrusel con centrado automático) */}
+      <div className="flex lg:hidden overflow-x-auto gap-2 pb-2 no-scrollbar scroll-smooth w-full touch-pan-x min-w-0 flex-nowrap">
         {DAYS.map((day) => {
           const isToday = day === currentDay;
           const count = filterProvidersForDay(day).length;
           return (
             <button
               key={day}
-              onClick={() => setSelectedDayMobile(day)}
+              type="button"
+              onClick={(e) => {
+                setSelectedDayMobile(day);
+                centerCarouselItem(e.currentTarget);
+              }}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition border shrink-0 ${
                 selectedDayMobile === day
                   ? 'bg-slate-900 text-white border-slate-900 shadow-md'

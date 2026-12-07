@@ -169,12 +169,12 @@ export const ProductionsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full md:w-auto">
           <Button
             variant="primary"
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={handleOpenNew}
-            className="shadow-sm"
+            className="shadow-sm w-full md:w-auto justify-center"
           >
             Nueva Producción
           </Button>

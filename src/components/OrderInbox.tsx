@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import { Order, ProcessState, Provider } from '../types';
 import { SearchableSelect } from './ui/SearchableSelect';
 import {
@@ -194,14 +195,14 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
             <button
               type="button"
               onClick={() => setIsSelectProviderOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black shadow-md transition"
+              className="w-full sm:w-auto justify-center flex items-center gap-1.5 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black shadow-md transition cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
-              <span>Nuevo Pedido a Proveedor</span>
+              <span>Nuevo Pedido</span>
             </button>
           )}
 
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <input
               type="text"
               value={searchQuery}
@@ -265,11 +266,15 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
         </div>
       </div>
 
-      {/* Tabs Filter Bar */}
-      <div className="flex overflow-x-auto bg-slate-200/80 p-1.5 rounded-2xl gap-1 scrollbar-none">
+      {/* Tabs Filter Bar — Carrusel horizontal con centrado automático */}
+      <div className="flex overflow-x-auto bg-slate-200/80 p-1.5 rounded-2xl gap-1 no-scrollbar scroll-smooth">
         <button
-          onClick={() => setActiveTab('todos')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+          type="button"
+          onClick={(e) => {
+            setActiveTab('todos');
+            centerCarouselItem(e.currentTarget);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'todos'
               ? 'bg-white text-slate-900 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
@@ -279,8 +284,12 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('pendientes_entrega')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+          type="button"
+          onClick={(e) => {
+            setActiveTab('pendientes_entrega');
+            centerCarouselItem(e.currentTarget);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'pendientes_entrega'
               ? 'bg-white text-slate-900 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
@@ -290,8 +299,12 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('pendientes_pago')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+          type="button"
+          onClick={(e) => {
+            setActiveTab('pendientes_pago');
+            centerCarouselItem(e.currentTarget);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'pendientes_pago'
               ? 'bg-white text-slate-900 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
@@ -301,8 +314,12 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('pagados')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+          type="button"
+          onClick={(e) => {
+            setActiveTab('pagados');
+            centerCarouselItem(e.currentTarget);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'pagados'
               ? 'bg-white text-slate-900 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'

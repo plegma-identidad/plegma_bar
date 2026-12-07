@@ -22,6 +22,7 @@ import { Button } from './ui/Button';
 import { StandardDataTable } from './ui/DataTable';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { useApp } from '../context/AppContext';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import { RestaurantTableConfig, SaleTypeConfig, SiteConfig } from '../types';
 import { TableModal } from './salesConfig/TableModal';
 import { SaleTypeModal } from './salesConfig/SaleTypeModal';
@@ -534,7 +535,7 @@ export function SalesConfigView() {
         </div>
 
         {/* Create Action Button for Active Tab (Action 1) */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <Button
             variant="outline"
             leftIcon={<HelpCircle className="w-4 h-4" />}
@@ -552,8 +553,9 @@ export function SalesConfigView() {
                 setEditingTable(null);
                 setIsTableModalOpen(true);
               }}
+              className="w-full sm:w-auto justify-center"
             >
-              Crear Mesa [1]
+              Nueva Mesa
             </Button>
           )}
           {activeTab === 'tiposVenta' && (
@@ -564,8 +566,9 @@ export function SalesConfigView() {
                 setEditingSaleType(null);
                 setIsSaleTypeModalOpen(true);
               }}
+              className="w-full sm:w-auto justify-center"
             >
-              Crear Tipo de Venta [1]
+              Nuevo Tipo de Venta
             </Button>
           )}
           {activeTab === 'sitios' && (
@@ -576,8 +579,9 @@ export function SalesConfigView() {
                 setEditingSite(null);
                 setIsSiteModalOpen(true);
               }}
+              className="w-full sm:w-auto justify-center"
             >
-              Crear Sitio / Sector [1]
+              Nuevo Sitio / Sector
             </Button>
           )}
         </div>
@@ -586,41 +590,53 @@ export function SalesConfigView() {
       {/* Tabs & Search Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          {/* Sub-tabs */}
-          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit flex-wrap">
+          {/* Sub-tabs — Carrusel horizontal con centrado automático */}
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto no-scrollbar scroll-smooth w-full sm:w-fit max-w-full">
             <button
-              onClick={() => setActiveTab('mesas')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('mesas');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'mesas'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+              <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               Mesas Físicas ({tableConfigs.length})
             </button>
 
             <button
-              onClick={() => setActiveTab('tiposVenta')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('tiposVenta');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'tiposVenta'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               Tipos de Venta ({saleTypeConfigs.length})
             </button>
 
             <button
-              onClick={() => setActiveTab('sitios')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('sitios');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'sitios'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 text-emerald-600" />
+              <Layers className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               Sitios / Sectores ({siteConfigs.length})
             </button>
           </div>

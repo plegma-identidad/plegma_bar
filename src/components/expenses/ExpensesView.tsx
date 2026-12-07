@@ -230,7 +230,7 @@ export const ExpensesView: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-0 sm:p-2 max-w-7xl mx-auto space-y-6">
       {/* HEADER PRINCIPAL */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -239,7 +239,7 @@ export const ExpensesView: React.FC = () => {
               Módulo de Finanzas & Compras
             </span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight mt-1">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
             Bandeja Unificada de Gastos
           </h1>
           <p className="text-xs text-slate-500">
@@ -247,23 +247,23 @@ export const ExpensesView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setIsRecurringModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-2xl text-xs font-black shadow-2xs transition"
+            onClick={() => setIsExpenseModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl text-xs font-black shadow-md transition cursor-pointer sm:order-last whitespace-nowrap"
           >
-            <Repeat className="w-4 h-4 text-indigo-600" />
-            <span>Maestro Recurrentes</span>
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Nuevo Gasto</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setIsExpenseModalOpen(true)}
-            className="flex items-center gap-2 px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl text-xs font-black shadow-md transition"
+            onClick={() => setIsRecurringModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-2xl text-xs font-black shadow-2xs transition cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>Nuevo Gasto Eventual</span>
+            <Repeat className="w-4 h-4 text-indigo-600" />
+            <span>Maestro Recurrentes</span>
           </button>
         </div>
       </div>

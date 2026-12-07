@@ -469,44 +469,47 @@ export function CashControlView() {
         </div>
 
         {/* Action 1: [ + ] Crear caja de turno y Configurar Cajas */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            leftIcon={<Settings className="w-4 h-4 text-indigo-600" />}
-            onClick={() => setIsConfigModalOpen(true)}
-            className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-          >
-            Configurar Cajas
-          </Button>
-          <Button
-            variant="outline"
-            leftIcon={<HelpCircle className="w-4 h-4" />}
-            onClick={() => setIsHelpOpen(true)}
-            className="hidden sm:flex"
-          >
-            Guía de Uso
-          </Button>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto">
           <Button
             variant="primary"
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={() => setIsNewShiftOpen(true)}
+            className="w-full sm:w-auto justify-center whitespace-nowrap sm:order-last"
           >
-            Apertura de Turno [1]
+            Nueva Apertura de Turno
           </Button>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto">
+            <Button
+              variant="outline"
+              leftIcon={<Settings className="w-4 h-4 text-indigo-600" />}
+              onClick={() => setIsConfigModalOpen(true)}
+              className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 whitespace-nowrap shrink-0"
+            >
+              Configurar Cajas
+            </Button>
+            <Button
+              variant="outline"
+              leftIcon={<HelpCircle className="w-4 h-4" />}
+              onClick={() => setIsHelpOpen(true)}
+              className="hidden sm:flex whitespace-nowrap shrink-0"
+            >
+              Guía de Uso
+            </Button>
+          </div>
         </div>
       </div>
 
       {/* Shifts Selector Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Clock className="w-5 h-5 text-indigo-600 shrink-0" />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-[10px] text-slate-400 uppercase font-bold">Selección de Caja de Turno</p>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <select
                 value={selectedShiftId || ''}
                 onChange={(e) => setSelectedShiftId(e.target.value)}
-                className="text-xs font-black text-slate-900 bg-slate-100 border border-slate-300 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="text-xs font-black text-slate-900 bg-slate-100 border border-slate-300 rounded-xl px-3 py-1.5 max-w-full focus:outline-none focus:ring-2 focus:ring-amber-500"
               >
                 {cashShifts.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -519,9 +522,9 @@ export function CashControlView() {
           </div>
         </div>
 
-        {/* Global Shift Actions */}
+        {/* Global Shift Actions — Carrusel horizontal ordenado en móvil */}
         {activeShift && (
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full md:w-auto pb-0.5 md:pb-0">
             {/* Botón Movimientos de Caja (siempre visible en turno abierto sin revelar saldos) */}
             {activeShift.status === 'Abierta' && (
               <Button
@@ -529,6 +532,7 @@ export function CashControlView() {
                 variant="primary"
                 leftIcon={<ArrowRightLeft className="w-3.5 h-3.5" />}
                 onClick={() => setIsBlindMovementOpen(true)}
+                className="whitespace-nowrap shrink-0"
               >
                 Movimientos de Caja
               </Button>
@@ -541,6 +545,7 @@ export function CashControlView() {
                 variant="outline"
                 leftIcon={<Plus className="w-3.5 h-3.5" />}
                 onClick={() => setIsAddLineOpen(true)}
+                className="whitespace-nowrap shrink-0"
               >
                 Agregar Caja
               </Button>
@@ -553,6 +558,7 @@ export function CashControlView() {
                 variant="secondary"
                 leftIcon={<Lock className="w-3.5 h-3.5" />}
                 onClick={handleCloseShiftAction}
+                className="whitespace-nowrap shrink-0"
               >
                 Cerrar Turno
               </Button>
@@ -565,6 +571,7 @@ export function CashControlView() {
                 variant="primary"
                 leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                 onClick={handleReconcileShiftAction}
+                className="whitespace-nowrap shrink-0"
               >
                 Conciliar Turno
               </Button>
@@ -577,6 +584,7 @@ export function CashControlView() {
                 variant="outline"
                 leftIcon={<Printer className="w-3.5 h-3.5" />}
                 onClick={() => setIsPrintSummaryOpen(true)}
+                className="whitespace-nowrap shrink-0"
               >
                 Imprimir Resumen
               </Button>
@@ -588,6 +596,7 @@ export function CashControlView() {
                 size="sm"
                 variant="danger"
                 leftIcon={<Ban className="w-3.5 h-3.5" />}
+                className="whitespace-nowrap shrink-0"
                 onClick={handleVoidShiftAction}
               >
                 Anular

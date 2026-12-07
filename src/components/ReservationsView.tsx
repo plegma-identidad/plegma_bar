@@ -25,6 +25,7 @@ import { Button } from './ui/Button';
 import { StandardDataTable } from './ui/DataTable';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { useApp } from '../context/AppContext';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import { Reservation, RestaurantTable } from '../types';
 import { ReservationModal } from './reservations/ReservationModal';
 import { ReservationDetailModal } from './reservations/ReservationDetailModal';
@@ -403,8 +404,8 @@ export function ReservationsView() {
           </p>
         </div>
 
-        {/* Action: Crear reserva */}
-        <div className="flex items-center gap-2">
+        {/* Action: Nueva reserva */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <Button
             variant="outline"
             leftIcon={<HelpCircle className="w-4 h-4" />}
@@ -417,8 +418,9 @@ export function ReservationsView() {
             variant="primary"
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={handleCreateNew}
+            className="w-full sm:w-auto justify-center"
           >
-            Crear Reserva
+            Nueva Reserva
           </Button>
         </div>
       </div>
@@ -496,23 +498,31 @@ export function ReservationsView() {
       {/* Tabs & Filtering Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Tabs */}
-          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit flex-wrap">
+          {/* Tabs — Carrusel horizontal con centrado automático */}
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto no-scrollbar scroll-smooth w-full md:w-fit max-w-full">
             <button
-              onClick={() => setActiveTab('proximas')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('proximas');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'proximas'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               Próximas Confirmadas ({totalUpcoming})
             </button>
 
             <button
-              onClick={() => setActiveTab('historial')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('historial');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'historial'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
@@ -523,14 +533,18 @@ export function ReservationsView() {
             </button>
 
             <button
-              onClick={() => setActiveTab('canceladas')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${
+              type="button"
+              onClick={(e) => {
+                setActiveTab('canceladas');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'canceladas'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <XCircle className="w-3.5 h-3.5 text-rose-600" />
+              <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               Reservas Canceladas ({totalCancelled})
             </button>
           </div>

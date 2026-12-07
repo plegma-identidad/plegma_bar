@@ -1307,9 +1307,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
     <div className="space-y-8 pb-12">
       {/* Toast Notification Component */}
       {toast && (
-        <div className="fixed top-6 right-6 z-[100] animate-bounce-short">
+        <div className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 z-[100] animate-bounce-short">
           <div
-            className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl border text-sm font-semibold text-white ${
+            className={`flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 rounded-2xl shadow-2xl border text-xs sm:text-sm font-semibold text-white ${
               toast.type === 'success'
                 ? 'bg-emerald-900 border-emerald-700 text-emerald-100'
                 : toast.type === 'danger'
@@ -1712,16 +1712,14 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       {/* VISTA 1: TABLA MAESTRO CLIENTES */}
       {activeSubView === 'clientes' && (
         <div className="space-y-6 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <Users className="w-5 h-5 text-emerald-600" />
-                  <span>Maestro de Clientes</span>
-                </h2>
-                <p className="text-xs text-slate-500">Listado de salones y clientes registrados. Haz clic en una fila para editar o eliminar.</p>
-              </div>
+          {/* Header Sub-view */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span>Maestro de Clientes</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">Listado de salones y clientes registrados. Haz clic en una fila para editar o eliminar.</p>
             </div>
             <Button
               onClick={() => handleOpenClientForm()}
@@ -1730,8 +1728,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
               leftIcon={<Plus className="w-4 h-4" />}
               requiredPermission="canCreate"
               hideIfNoPermission={false}
+              className="w-full sm:w-auto justify-center shrink-0"
             >
-              + Nuevo Registro
+              Nuevo Cliente
             </Button>
           </div>
 
@@ -1750,16 +1749,14 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       {/* VISTA 1.B: TABLA MAESTRO PROVEEDORES */}
       {activeSubView === 'proveedores' && (
         <div className="space-y-6 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <Store className="w-5 h-5 text-indigo-600" />
-                  <span>Maestro de Proveedores</span>
-                </h2>
-                <p className="text-xs text-slate-500">Centraliza datos de contacto, rubro y estado de proveedores. Haz clic en una fila para editar o consultar su ficha de compras.</p>
-              </div>
+          {/* Header Sub-view */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <Store className="w-5 h-5 text-indigo-600 shrink-0" />
+                <span>Maestro de Proveedores</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">Centraliza datos de contacto, rubro y estado de proveedores. Haz clic en una fila para editar o consultar su ficha de compras.</p>
             </div>
             <Button
               onClick={() => handleOpenProviderForm()}
@@ -1768,8 +1765,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
               leftIcon={<Plus className="w-4 h-4" />}
               requiredPermission="canCreate"
               hideIfNoPermission={false}
+              className="w-full sm:w-auto justify-center shrink-0"
             >
-              + Nuevo Proveedor
+              Nuevo Proveedor
             </Button>
           </div>
 
@@ -1797,16 +1795,14 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       {/* VISTA 4: TABLA CATEGORÍAS */}
       {activeSubView === 'categorias' && (
         <div className="space-y-6 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <Tag className="w-5 h-5 text-purple-600" />
-                  <span>Maestro de Categorías & Rubros</span>
-                </h2>
-                <p className="text-xs text-slate-500">Haz clic en una fila para editar o eliminar la categoría.</p>
-              </div>
+          {/* Header Sub-view */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <Tag className="w-5 h-5 text-purple-600 shrink-0" />
+                <span>Maestro de Categorías & Rubros</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">Haz clic en una fila para editar o eliminar la categoría.</p>
             </div>
             <Button
               onClick={() => handleOpenCategoryForm()}
@@ -1815,8 +1811,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
               leftIcon={<Plus className="w-4 h-4" />}
               requiredPermission="canCreate"
               hideIfNoPermission={false}
+              className="w-full sm:w-auto justify-center shrink-0"
             >
-              + Nuevo Registro
+              Nueva Categoría
             </Button>
           </div>
 
@@ -1835,16 +1832,14 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       {/* VISTA 5: TABLA DEPÓSITOS */}
       {activeSubView === 'depositos' && (
         <div className="space-y-6 animate-fadeIn">
-          {/* Header Sub-view con Botón Volver */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-4">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-rose-600" />
-                  <span>Maestro de Depósitos & Ubicaciones</span>
-                </h2>
-                <p className="text-xs text-slate-500">Haz clic en una fila para editar o eliminar la ubicación.</p>
-              </div>
+          {/* Header Sub-view */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-rose-600 shrink-0" />
+                <span>Maestro de Depósitos & Ubicaciones</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">Haz clic en una fila para editar o eliminar la ubicación.</p>
             </div>
             <Button
               onClick={() => handleOpenWarehouseForm()}
@@ -1853,8 +1848,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
               leftIcon={<Plus className="w-4 h-4" />}
               requiredPermission="canCreate"
               hideIfNoPermission={false}
+              className="w-full sm:w-auto justify-center shrink-0"
             >
-              + Nuevo Registro
+              Nuevo Depósito
             </Button>
           </div>
 

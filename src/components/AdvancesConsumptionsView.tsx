@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { findOwnEmployee, isHrAdminUser, isOwnHrRecord } from '../lib/hrAccess';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import {
   EmployeeAdvance,
   EmployeeConsumption,
@@ -273,7 +274,7 @@ export const AdvancesConsumptionsView: React.FC = () => {
         {isAdmin ? (
           <button
             onClick={() => handleOpenNewAdvance(selectedEmployee || undefined)}
-            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer"
+            className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Nuevo Adelanto</span>
@@ -394,32 +395,38 @@ export const AdvancesConsumptionsView: React.FC = () => {
             )}
           </div>
 
-          {/* Sub-Tabs: Adelantos vs Consumos */}
+          {/* Sub-Tabs: Adelantos vs Consumos — Carrusel horizontal en móvil */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
-            <div className="flex items-center border-b border-slate-200 pb-3 gap-2">
+            <div className="flex items-center border-b border-slate-200 pb-3 gap-2 overflow-x-auto no-scrollbar scroll-smooth">
               <button
                 type="button"
-                onClick={() => setActiveTab('adelantos')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                onClick={(e) => {
+                  setActiveTab('adelantos');
+                  centerCarouselItem(e.currentTarget);
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'adelantos'
                     ? 'bg-rose-50 text-rose-700 border border-rose-200 font-black'
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <CreditCard className="w-4 h-4 text-rose-600" />
+                <CreditCard className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>Adelantos de Sueldo ({selectedEmployeeAdvances.length})</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('consumos')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                onClick={(e) => {
+                  setActiveTab('consumos');
+                  centerCarouselItem(e.currentTarget);
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === 'consumos'
                     ? 'bg-rose-50 text-rose-700 border border-rose-200 font-black'
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <ShoppingCart className="w-4 h-4 text-rose-600" />
+                <ShoppingCart className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>Consumos de Empleado ({selectedEmployeeConsumptions.length})</span>
               </button>
             </div>

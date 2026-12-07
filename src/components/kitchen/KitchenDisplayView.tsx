@@ -279,19 +279,19 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           </div>
         </div>
 
-        {/* KPIs Rápidos y Resumen */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        {/* KPIs Rápidos y Resumen (carrusel horizontal en móvil) */}
+        <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar w-full lg:w-auto pb-0.5 lg:pb-0">
           {/* Badge Pendientes */}
           <button
             type="button"
             onClick={() => setStatusFilter(statusFilter === 'Pendiente' ? 'TODOS' : 'Pendiente')}
-            className={`px-3 py-1.5 rounded-2xl border text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-2xl border text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               statusFilter === 'Pendiente'
                 ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
                 : 'bg-slate-800/80 text-amber-400 border-slate-700 hover:bg-slate-800'
             }`}
           >
-            <Clock className="w-4 h-4" />
+            <Clock className="w-4 h-4 shrink-0" />
             <span>Pendientes:</span>
             <span className="px-2 py-0.5 rounded-xl bg-slate-900 text-white font-mono font-black text-sm">
               {pendingCount}
@@ -304,13 +304,13 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
             onClick={() =>
               setStatusFilter(statusFilter === 'En preparación' ? 'TODOS' : 'En preparación')
             }
-            className={`px-3 py-1.5 rounded-2xl border text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-2xl border text-xs font-black flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               statusFilter === 'En preparación'
                 ? 'bg-blue-600 text-white border-blue-400 shadow-md'
                 : 'bg-slate-800/80 text-blue-400 border-slate-700 hover:bg-slate-800'
             }`}
           >
-            <Play className="w-4 h-4 fill-current" />
+            <Play className="w-4 h-4 fill-current shrink-0" />
             <span>En Preparación:</span>
             <span className="px-2 py-0.5 rounded-xl bg-slate-900 text-white font-mono font-black text-sm">
               {inPrepCount}
@@ -321,18 +321,18 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           <button
             type="button"
             onClick={handleOpenGeneralConsolidated}
-            className="px-3.5 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-extrabold text-xs border border-slate-700 flex items-center gap-2 transition shadow-sm cursor-pointer"
+            className="px-3.5 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-extrabold text-xs border border-slate-700 flex items-center gap-2 transition shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Ver resumen consolidado de producción por platos"
           >
-            <Layers className="w-4 h-4 text-amber-400" />
-            <span className="hidden md:inline">Ver Consolidado</span>
+            <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Consolidado</span>
           </button>
 
           {/* Botón Refrescar */}
           <button
             type="button"
             onClick={() => loadBatches()}
-            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer"
+            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer shrink-0"
             title="Refrescar comanderas"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-amber-400' : ''}`} />
@@ -342,7 +342,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer"
+            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer shrink-0"
             title={isFullscreen ? 'Salir de Pantalla Completa' : 'Pantalla Completa KDS'}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -352,7 +352,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
 
       {/* 2. BARRA DE ACCIÓN FLOTANTE SI HAY SELECCIÓN MÚLTIPLE */}
       {selectedBatchIds.length > 0 && (
-        <div className="bg-amber-500 text-slate-950 px-6 py-3 flex items-center justify-between shadow-2xl animate-slideDown sticky top-[73px] z-30 font-black">
+        <div className="bg-amber-500 text-slate-950 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xl animate-slideDown sticky top-0 md:top-[73px] z-30 font-black">
           <div className="flex items-center gap-3">
             <span className="w-8 h-8 rounded-xl bg-slate-950 text-amber-400 flex items-center justify-center font-black text-sm">
               {selectedBatchIds.length}

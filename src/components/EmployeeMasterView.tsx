@@ -227,22 +227,22 @@ export const EmployeeMasterView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
           <button
-            onClick={() => setIsSpecialHoursModalOpen(true)}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition border border-slate-700"
-            title="Configurar el Porcentaje General de Hora Especial"
+            onClick={handleCreateNew}
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer sm:order-last whitespace-nowrap"
           >
-            <Percent className="w-4 h-4 text-amber-400" />
-            <span>Configurar Hora Especial (+{specialHoursPercentage}%)</span>
+            <UserPlus className="w-4 h-4" />
+            <span>Nuevo Empleado</span>
           </button>
 
           <button
-            onClick={handleCreateNew}
-            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition"
+            onClick={() => setIsSpecialHoursModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition border border-slate-700 cursor-pointer whitespace-nowrap"
+            title="Configurar el Porcentaje General de Hora Especial"
           >
-            <UserPlus className="w-4 h-4" />
-            <span>Registrar Nuevo Empleado</span>
+            <Percent className="w-4 h-4 text-amber-400" />
+            <span>Hora Especial (+{specialHoursPercentage}%)</span>
           </button>
         </div>
       </div>

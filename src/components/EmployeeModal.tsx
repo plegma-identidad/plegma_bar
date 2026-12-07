@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useCenters } from '../context/CenterContext';
 import { CenterAssignmentPicker } from './centers/CenterAssignmentPicker';
+import { centerCarouselItem } from '../lib/carouselScroll';
 import { securityService } from '../services/securityService';
 import { authService, generateTemporaryPassword } from '../services/authService';
 import {
@@ -853,19 +854,19 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-5xl h-[94dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
         {/* Modal Top Bar Header */}
-        <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-bold shadow-md">
-              <User className="w-5 h-5" />
+        <div className="bg-slate-900 text-white px-4 py-3 sm:p-5 flex items-center justify-between gap-2 border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-orange-600 text-white flex items-center justify-center font-bold shadow-md shrink-0">
+              <User className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-base tracking-tight">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm sm:text-base tracking-tight truncate">
                 {employeeToEdit ? `Ficha de Empleado: ${employeeToEdit.name}` : 'Alta de Nuevo Empleado'}
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-[11px] sm:text-xs text-slate-400 hidden sm:block">
                 Gestión integral de legajo, datos personales, pago, valor hora y cronograma.
               </p>
             </div>
@@ -874,7 +875,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition"
+            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -882,14 +883,17 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
 
         {/* Modal Body & Footer Form */}
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden min-h-0">
-          {/* Body Container with Sidebar and Content */}
+          {/* Body Container with Responsive Tabs (Carrusel horizontal en móvil, Sidebar en desktop) */}
           <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
-            {/* Vertical Navigation Tabs Sidebar */}
-            <div className="w-full md:w-64 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-3 sm:p-4 space-y-1 shrink-0 overflow-x-auto md:overflow-y-auto no-scrollbar">
+            {/* Navigation Tabs */}
+            <div className="w-full md:w-64 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2.5 md:p-4 flex flex-row md:flex-col items-center md:items-stretch gap-1.5 md:gap-1 shrink-0 overflow-x-auto md:overflow-y-auto no-scrollbar scroll-smooth">
             <button
               type="button"
-              onClick={() => setActiveTab('generales')}
-              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition text-left ${
+              onClick={(e) => {
+                setActiveTab('generales');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`w-auto md:w-full shrink-0 whitespace-nowrap flex items-center gap-2 md:gap-3 px-3 md:px-3.5 py-2 md:py-3 rounded-xl md:rounded-2xl text-xs font-bold transition text-left cursor-pointer ${
                 activeTab === 'generales'
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs font-extrabold'
                   : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
@@ -901,8 +905,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
 
             <button
               type="button"
-              onClick={() => setActiveTab('pago')}
-              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition text-left ${
+              onClick={(e) => {
+                setActiveTab('pago');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`w-auto md:w-full shrink-0 whitespace-nowrap flex items-center gap-2 md:gap-3 px-3 md:px-3.5 py-2 md:py-3 rounded-xl md:rounded-2xl text-xs font-bold transition text-left cursor-pointer ${
                 activeTab === 'pago'
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs font-extrabold'
                   : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
@@ -914,8 +921,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
 
             <button
               type="button"
-              onClick={() => setActiveTab('valor_hora')}
-              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition text-left ${
+              onClick={(e) => {
+                setActiveTab('valor_hora');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`w-auto md:w-full shrink-0 whitespace-nowrap flex items-center gap-2 md:gap-3 px-3 md:px-3.5 py-2 md:py-3 rounded-xl md:rounded-2xl text-xs font-bold transition text-left cursor-pointer ${
                 activeTab === 'valor_hora'
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs font-extrabold'
                   : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
@@ -927,8 +937,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
 
             <button
               type="button"
-              onClick={() => setActiveTab('cronograma')}
-              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition text-left ${
+              onClick={(e) => {
+                setActiveTab('cronograma');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`w-auto md:w-full shrink-0 whitespace-nowrap flex items-center gap-2 md:gap-3 px-3 md:px-3.5 py-2 md:py-3 rounded-xl md:rounded-2xl text-xs font-bold transition text-left cursor-pointer ${
                 activeTab === 'cronograma'
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs font-extrabold'
                   : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
@@ -940,8 +953,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
 
             <button
               type="button"
-              onClick={() => setActiveTab('historial')}
-              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition text-left ${
+              onClick={(e) => {
+                setActiveTab('historial');
+                centerCarouselItem(e.currentTarget);
+              }}
+              className={`w-auto md:w-full shrink-0 whitespace-nowrap flex items-center gap-2 md:gap-3 px-3 md:px-3.5 py-2 md:py-3 rounded-xl md:rounded-2xl text-xs font-bold transition text-left cursor-pointer ${
                 activeTab === 'historial'
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs font-extrabold'
                   : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
@@ -953,7 +969,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
           </div>
 
           {/* Main Content Area per Tab */}
-          <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-6 space-y-6 bg-white">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5 bg-white">
             {/* PESTAÑA 1: DATOS GENERALES */}
             {activeTab === 'generales' && (
               <div className="space-y-6">
@@ -2068,12 +2084,12 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
         </div>
 
         {/* Modal Footer Bar */}
-        <div className="bg-slate-900 p-4 border-t border-slate-800 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0 text-white w-full">
+        <div className="bg-slate-900 px-3.5 py-3 sm:p-4 border-t border-slate-800 flex flex-row items-center justify-between gap-2 shrink-0 text-white w-full">
             <button
               type="button"
               disabled={isSaving}
               onClick={onClose}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition text-center disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition text-center disabled:opacity-50 cursor-pointer shrink-0"
             >
               Cancelar
             </button>
@@ -2081,7 +2097,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({ employeeToEdit, on
             <button
               type="submit"
               disabled={isSaving}
-              className="flex items-center justify-center gap-2 px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition disabled:opacity-70 cursor-pointer"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition disabled:opacity-70 cursor-pointer"
             >
               {isSaving ? (
                 <>

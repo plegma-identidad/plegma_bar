@@ -265,7 +265,7 @@ export const SaleProductsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
           <Button
             variant="outline"
             leftIcon={<HelpCircle className="w-4 h-4" />}
@@ -278,8 +278,9 @@ export const SaleProductsView: React.FC = () => {
             variant="primary"
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={handleOpenNew}
+            className="w-full sm:w-auto justify-center"
           >
-            + Nuevo Producto
+            Nuevo Producto
           </Button>
         </div>
       </div>
@@ -336,7 +337,7 @@ export const SaleProductsView: React.FC = () => {
       {/* 3. Barra de Búsqueda, Filtros y Selector de Vista */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Input de Búsqueda */}
-        <div className="relative flex-1 min-w-[240px]">
+        <div className="relative flex-1 min-w-0 w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -355,10 +356,10 @@ export const SaleProductsView: React.FC = () => {
           )}
         </div>
 
-        {/* Filtros */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Filtros — Carrusel horizontal limpio en móvil */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full md:w-auto">
           {/* Selector de Tipo */}
-          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs shrink-0">
             <button
               onClick={() => setSelectedType('ALL')}
               className={`px-3 py-1 rounded-lg font-bold transition ${selectedType === 'ALL'

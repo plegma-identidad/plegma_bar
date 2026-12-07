@@ -213,57 +213,59 @@ export const ItemMasterView: React.FC = () => {
           </p>
         </div>
 
-        {/* Controls */}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setIsHelpOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-slate-600 font-semibold text-xs hover:bg-slate-50 transition"
-          >
-            <HelpCircle className="w-4 h-4" />
-            <span className="hidden sm:inline">Guía de Uso</span>
-          </button>
+        {/* Controls: Botón Nuevo Insumo destacado + barra ordenada de filtros */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+          {(userRole === 'admin' || userRole === 'compras') && (
+            <button
+              onClick={handleOpenNewItemModal}
+              className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white font-bold text-xs hover:bg-orange-700 shadow-sm transition cursor-pointer whitespace-nowrap sm:order-last"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Insumo</span>
+            </button>
+          )}
 
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar insumo por nombre o código..."
-            className="w-full sm:w-56 pl-3 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+            className="w-full sm:w-52 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
 
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="py-1.5 px-3 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-700 focus:outline-none cursor-pointer"
-          >
-            <option value="todas">Todas las categorías</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <button
-            onClick={() => setShowLowStockOnly(!showLowStockOnly)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
-              showLowStockOnly
-                ? 'bg-rose-600 text-white border-rose-600'
-                : 'bg-slate-50 text-slate-700 border-slate-300'
-            }`}
-          >
-            ⚠️ Bajo Mínimo
-          </button>
-
-          {(userRole === 'admin' || userRole === 'compras') && (
-            <button
-              onClick={handleOpenNewItemModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-600 text-white font-semibold text-xs hover:bg-orange-700 shadow-sm transition"
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="py-2 px-3 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-700 focus:outline-none cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Insumo</span>
+              <option value="todas">Todas las categorías</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => setShowLowStockOnly(!showLowStockOnly)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition border whitespace-nowrap shrink-0 cursor-pointer ${
+                showLowStockOnly
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-slate-50 text-slate-700 border-slate-300'
+              }`}
+            >
+              ⚠️ Bajo Mínimo
             </button>
-          )}
+
+            <button
+              onClick={() => setIsHelpOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-600 font-semibold text-xs hover:bg-slate-50 transition whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span>Guía de Uso</span>
+            </button>
+          </div>
         </div>
       </div>
 

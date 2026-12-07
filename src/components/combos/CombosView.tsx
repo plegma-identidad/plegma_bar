@@ -185,21 +185,21 @@ export const CombosView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setIsHelpOpen(true)}
-            className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs flex items-center gap-1.5 text-xs font-bold"
+            className="hidden sm:flex p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs items-center gap-1.5 text-xs font-bold cursor-pointer"
             title="Manual y Ayuda del Módulo"
           >
             <HelpCircle className="w-4 h-4 text-indigo-600" />
-            <span className="hidden sm:inline">Guía del Módulo</span>
+            <span>Guía del Módulo</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenNew}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black transition shadow-amber-500/20 shadow-md flex items-center gap-2"
+            className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black transition shadow-amber-500/20 shadow-md flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Nuevo Combo

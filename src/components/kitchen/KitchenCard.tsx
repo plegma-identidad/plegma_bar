@@ -120,7 +120,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
 
   return (
     <div
-      className={`flex flex-col min-w-[340px] max-w-lg w-full bg-slate-900/95 rounded-3xl border-2 transition-all duration-200 shadow-2xl overflow-hidden select-none ${semaforo.cardBorder
+      className={`flex flex-col min-w-0 sm:min-w-[320px] max-w-lg w-full bg-slate-900/95 rounded-3xl border-2 transition-all duration-200 shadow-2xl overflow-hidden select-none ${semaforo.cardBorder
         } ${isSelected ? 'ring-4 ring-amber-400 border-amber-400 scale-[1.01]' : ''}`}
     >
       {/* 1. ENCABEZADO SUPERIOR */}

@@ -440,8 +440,8 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         </div>
 
         {/* Date Controls & Refresh */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 overflow-x-auto no-scrollbar max-w-full">
             {(
               [
                 { id: 'today', label: 'Hoy' },
@@ -453,7 +453,7 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => applyPreset(p.id)}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                   datePreset === p.id
                     ? 'bg-[#e84b73] text-white shadow-xs'
                     : 'text-slate-300 hover:text-white'
@@ -464,7 +464,7 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-700 text-xs">
+          <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-700 text-xs overflow-x-auto no-scrollbar max-w-full">
             <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
               type="date"
@@ -766,8 +766,8 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         <div className="space-y-6">
           {/* Filters */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-0 sm:max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"

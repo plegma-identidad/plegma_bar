@@ -24,6 +24,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { centerCarouselItem } from '../../lib/carouselScroll';
 import { useAuth } from '../../context/AuthContext';
 import { useCenters } from '../../context/CenterContext';
 import { authService, generateTemporaryPassword } from '../../services/authService';
@@ -726,12 +727,12 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
 
           {/* Botón contextual según pestaña */}
           {canCreate && (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 w-full lg:w-auto shrink-0">
               {activeTab === 'usuarios' && (
                 <button
                   type="button"
                   onClick={() => openUserModal()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  className="w-full lg:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] text-white text-xs font-bold shadow-sm transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nuevo Usuario</span>
@@ -742,7 +743,7 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
                   type="button"
                   onClick={() => openProfileModal()}
                   disabled={roles.length === 0}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  className="w-full lg:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nuevo Perfil</span>
@@ -752,7 +753,7 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
                 <button
                   type="button"
                   onClick={() => openRoleModal()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  className="w-full lg:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#e84b73] hover:bg-[#d83c65] text-white text-xs font-bold shadow-sm transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nuevo Rol</span>
@@ -762,16 +763,17 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
           )}
         </div>
 
-        {/* Pestañas + Buscador */}
+        {/* Pestañas (carrusel horizontal en móvil) + Buscador */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-          <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 self-start">
+          <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto no-scrollbar scroll-smooth w-full sm:w-auto max-w-full">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 setActiveTab('usuarios');
                 setSearchTerm('');
+                centerCarouselItem(e.currentTarget);
               }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'usuarios'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -786,11 +788,12 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
 
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 setActiveTab('perfiles');
                 setSearchTerm('');
+                centerCarouselItem(e.currentTarget);
               }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'perfiles'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -805,11 +808,12 @@ export const SecurityManagementView: React.FC<SecurityManagementViewProps> = ({
 
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 setActiveTab('roles');
                 setSearchTerm('');
+                centerCarouselItem(e.currentTarget);
               }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'roles'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
