@@ -256,9 +256,15 @@ export const authService = {
   },
 
   async signOut(): Promise<void> {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.error('Error al cerrar sesión:', error);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error('Error al cerrar sesión en Supabase:', error);
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      }
+    } catch (err) {
+      console.error('Excepción al cerrar sesión en Supabase:', err);
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     }
   },
 
@@ -293,6 +299,7 @@ export const authService = {
         email: email.trim().toLowerCase(),
         password: tempPassword,
         options: {
+          emailRedirectTo: window.location.origin,
           data: {
             full_name: fullName?.trim() || '',
           },

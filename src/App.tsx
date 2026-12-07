@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { Eye, Globe, Loader2, LogOut, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenters } from './context/CenterContext';
@@ -471,7 +471,12 @@ function MainLayout() {
 }
 
 function CenterGate() {
+  const { appUser } = useAuth();
   const { isLoadingCenters, needsCenterSelection, accessibleCenters } = useCenters();
+
+  if (!appUser) {
+    return null;
+  }
 
   if (isLoadingCenters) {
     return (
@@ -499,7 +504,6 @@ function CenterGate() {
       key="auth-app"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
       transition={{ duration: 0.35, ease: 'easeOut' }}
       className="min-h-screen w-full"
     >
@@ -513,41 +517,46 @@ function CenterGate() {
 function AuthGate() {
   const { session, appUser, isInitializing, isPasswordRecovery } = useAuth();
 
-  return (
-    <AnimatePresence mode="wait">
-      {isInitializing ? (
-        <motion.div
-          key="auth-loading"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
-          className="min-h-screen w-full bg-[#f8fafc] flex flex-col items-center justify-center gap-5 px-4"
-        >
-          <img
-            src={plegmaLogo}
-            alt="PLEGMA"
-            className="h-14 w-auto object-contain select-none"
-            draggable={false}
-          />
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#e84b73]" />
-            <span>Verificando sesión...</span>
-          </div>
-        </motion.div>
-      ) : !session || !appUser ? (
-        <LoginView key="auth-login" />
-      ) : isPasswordRecovery || appUser.mustChangePassword ? (
-        <PasswordChangeView
-          key="auth-password-change"
-          mode={isPasswordRecovery ? 'recovery' : 'first-login'}
+  if (isInitializing) {
+    return (
+      <motion.div
+        key="auth-loading"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.25 }}
+        className="min-h-screen w-full bg-[#f8fafc] flex flex-col items-center justify-center gap-5 px-4"
+      >
+        <img
+          src={plegmaLogo}
+          alt="PLEGMA"
+          className="h-14 w-auto object-contain select-none"
+          draggable={false}
         />
-      ) : (
-        <CenterProvider key="auth-centers">
-          <CenterGate />
-        </CenterProvider>
-      )}
-    </AnimatePresence>
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin text-[#e84b73]" />
+          <span>Verificando sesión...</span>
+        </div>
+      </motion.div>
+    );
+  }
+
+  if (!session || !appUser) {
+    return <LoginView key="auth-login" />;
+  }
+
+  if (isPasswordRecovery || appUser.mustChangePassword) {
+    return (
+      <PasswordChangeView
+        key="auth-password-change"
+        mode={isPasswordRecovery ? 'recovery' : 'first-login'}
+      />
+    );
+  }
+
+  return (
+    <CenterProvider key={`auth-centers-${appUser.id}`}>
+      <CenterGate />
+    </CenterProvider>
   );
 }
 

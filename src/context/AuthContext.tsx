@@ -52,6 +52,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const initAuth = async () => {
       try {
+        // Detectar errores de enlace de recuperación expirado o inválido en el hash de Supabase
+        if (typeof window !== 'undefined' && window.location.hash) {
+          const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+          const hashError = hashParams.get('error');
+          const hashErrorCode = hashParams.get('error_code');
+          if (hashError || hashErrorCode) {
+            setIsPasswordRecovery(false);
+            if (hashErrorCode === 'otp_expired' || hashError === 'access_denied') {
+              setAuthError(
+                'El enlace de recuperación expiró o ya fue utilizado. Solicitá uno nuevo desde "¿Olvidaste tu contraseña?".'
+              );
+            } else {
+              setAuthError('El enlace de autenticación no es válido. Intentá solicitar uno nuevo.');
+            }
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+        }
+
         const currentSession = await authService.getSession();
         if (!isMounted) return;
 
@@ -182,18 +200,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     resolvedAuthUserIdRef.current = null;
     try {
       Object.keys(sessionStorage).forEach((k) => {
-        if (k.startsWith('plegma_active_center_')) {
+        if (
+          k.startsWith('plegma_active_center_') ||
+          k.startsWith('plegma_last_individual_center_')
+        ) {
           sessionStorage.removeItem(k);
         }
       });
     } catch {}
-    await authService.signOut();
-    setSession(null);
-    setAuthUser(null);
-    setAppUser(null);
-    setActiveProfile(null);
-    setIsPasswordRecovery(false);
-    setAuthError(null);
+    try {
+      await authService.signOut();
+    } finally {
+      setSession(null);
+      setAuthUser(null);
+      setAppUser(null);
+      setActiveProfile(null);
+      setIsPasswordRecovery(false);
+      setAuthError(null);
+      if (typeof window !== 'undefined' && window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
   };
 
   const completePasswordChange = useCallback(
