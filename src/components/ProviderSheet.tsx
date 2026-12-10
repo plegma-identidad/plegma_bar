@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Provider, ProcessState, DayOfWeek } from '../types';
+import { Provider, ProcessState, DayOfWeek, Order } from '../types';
 import {
   X,
   Phone,
@@ -30,6 +30,7 @@ interface ProviderSheetProps {
   onClose: () => void;
   onStartStockCount: () => void;
   onStartOrderReview: () => void;
+  onEditOrder?: (order: Order) => void;
   onReceiveGoods: () => void;
   onRecordPayment: () => void;
   onViewOrderDocument: (orderId: string) => void;
@@ -40,6 +41,7 @@ export const ProviderSheet: React.FC<ProviderSheetProps> = ({
   onClose,
   onStartStockCount,
   onStartOrderReview,
+  onEditOrder,
   onReceiveGoods,
   onRecordPayment,
   onViewOrderDocument,
@@ -254,13 +256,24 @@ export const ProviderSheet: React.FC<ProviderSheetProps> = ({
                   </button>
 
                   {activeOrder && (activeOrder.status === 'Pendiente de entrega' || activeOrder.status === 'Pedido confirmado') && (
-                    <button
-                      onClick={onReceiveGoods}
-                      className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition"
-                    >
-                      <Truck className="w-4 h-4" />
-                      <span>Registrar Ingreso</span>
-                    </button>
+                    <>
+                      {onEditOrder && (
+                        <button
+                          onClick={() => onEditOrder(activeOrder)}
+                          className="flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition cursor-pointer"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                          <span>Modificar Pedido</span>
+                        </button>
+                      )}
+                      <button
+                        onClick={onReceiveGoods}
+                        className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition"
+                      >
+                        <Truck className="w-4 h-4" />
+                        <span>Registrar Ingreso</span>
+                      </button>
+                    </>
                   )}
 
                   {pendingDebtTotal > 0 && (

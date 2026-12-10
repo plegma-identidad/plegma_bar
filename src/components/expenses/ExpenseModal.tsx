@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Expense, Provider, OperativeCashBox } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { expensesService } from '../../services/expensesService';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import {
   X,
   Plus,
@@ -62,6 +63,25 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const activeProviders = providers.filter((p) => p.active !== false);
+  const providerOptions = useMemo(
+    () =>
+      activeProviders
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+        .map((p) => {
+          const metaParts = [
+            p.commercialName && p.commercialName !== p.name ? p.commercialName : '',
+            p.rubro || 'General',
+            p.code || '',
+          ].filter(Boolean);
+          return {
+            value: p.id,
+            label: p.name,
+            sublabel: metaParts.join(' · '),
+          };
+        }),
+    [providers]
+  );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -268,22 +288,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 </button>
               )}
             </div>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <select
-                required
-                value={providerId}
-                onChange={(e) => setProviderId(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
-              >
-                <option value="">-- Seleccionar proveedor del maestro --</option>
-                {activeProviders.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} {p.commercialName ? `(${p.commercialName})` : ''} — {p.rubro || 'General'}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              options={providerOptions}
+              value={providerId}
+              onChange={setProviderId}
+              placeholder="-- Seleccionar proveedor del maestro --"
+              searchPlaceholder="Buscar proveedor por nombre, rubro o código..."
+              className="bg-white"
+            />
           </div>
 
           {/* Concepto */}

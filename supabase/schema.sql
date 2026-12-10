@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS public.providers (
     commercial_name TEXT,
     rubro TEXT,
     subrubro TEXT,
+    logo_url TEXT,
     cuit TEXT,
     phone TEXT,
     whatsapp TEXT,
@@ -163,6 +164,7 @@ CREATE TABLE IF NOT EXISTS public.clients (
     cuit TEXT,
     email TEXT,
     active BOOLEAN DEFAULT true,
+    destinations TEXT[] DEFAULT '{}'::text[],
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -511,6 +513,7 @@ CREATE TABLE IF NOT EXISTS public.current_account_movements (
     ticket_number TEXT,
     requester TEXT, -- Solicitante del pedido/consumo en Cuenta Corriente
     picked_up_by TEXT, -- Persona que retira el pedido/consumo en Cuenta Corriente
+    destination TEXT, -- Destino del pedido/consumo en Cuenta Corriente
     line_state TEXT DEFAULT 'Pendiente' -- 'Pendiente' | 'Seleccionada' | 'Pagada'
 );
 
@@ -762,6 +765,7 @@ CREATE TABLE IF NOT EXISTS public.clients (
     cuit TEXT,
     email TEXT,
     active BOOLEAN DEFAULT true,
+    destinations TEXT[] DEFAULT '{}'::text[],
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
@@ -1106,6 +1110,8 @@ ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS kitchen_user_i
 ALTER TABLE IF EXISTS public.sale_orders ADD COLUMN IF NOT EXISTS kitchen_user_name TEXT;
 ALTER TABLE IF EXISTS public.current_account_movements ADD COLUMN IF NOT EXISTS requester TEXT;
 ALTER TABLE IF EXISTS public.current_account_movements ADD COLUMN IF NOT EXISTS picked_up_by TEXT;
+ALTER TABLE IF EXISTS public.current_account_movements ADD COLUMN IF NOT EXISTS destination TEXT;
+ALTER TABLE IF EXISTS public.clients ADD COLUMN IF NOT EXISTS destinations TEXT[] DEFAULT '{}'::text[];
 ALTER TABLE IF EXISTS public.receipts ADD COLUMN IF NOT EXISTS applied_to_payroll BOOLEAN DEFAULT false;
 ALTER TABLE IF EXISTS public.receipts ADD COLUMN IF NOT EXISTS billed_at TIMESTAMPTZ;
 ALTER TABLE IF EXISTS public.production_products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
@@ -1117,6 +1123,7 @@ ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS subrubro TEXT;
 ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS whatsapp TEXT;
 ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS cuit TEXT;
+ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS logo_url TEXT;
 ALTER TABLE IF EXISTS public.providers ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT true;
 ALTER TABLE IF EXISTS public.combo_section_items ALTER COLUMN default_quantity TYPE NUMERIC(12, 4);
 ALTER TABLE IF EXISTS public.combo_sections ALTER COLUMN min_quantity TYPE NUMERIC(12, 4);
@@ -1349,6 +1356,8 @@ CREATE POLICY "Permitir acceso publico kitchen_batch_items"
 -- Comentarios descriptivos para Cuenta Corriente
 COMMENT ON COLUMN public.current_account_movements.requester IS 'Persona que solicita el pedido/consumo imputado a Cuenta Corriente';
 COMMENT ON COLUMN public.current_account_movements.picked_up_by IS 'Persona que retira o recibe el pedido/consumo imputado a Cuenta Corriente';
+COMMENT ON COLUMN public.current_account_movements.destination IS 'Destino seleccionado al cerrar el pedido/consumo imputado a Cuenta Corriente';
+COMMENT ON COLUMN public.clients.destinations IS 'Lista de destinos habilitados para clientes con Cuenta Corriente';
 
 
 

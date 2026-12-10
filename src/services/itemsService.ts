@@ -233,5 +233,114 @@ export const itemsService = {
       isPrimarySupplier: data.is_primary_supplier ?? false,
       active: data.active ?? true,
     };
+  },
+
+  /**
+   * Sincroniza la lista completa de proveedores habilitados para un insumo:
+   * - Elimina (o desactiva como fallback) las relaciones quitadas.
+   * - Garantiza que como máximo un proveedor quede marcado como principal (is_primary_supplier = true).
+   * - Persiste/actualiza el resto mediante upsert por (provider_id, item_id).
+   */
+  async syncProviderRelations(
+    itemId: string,
+    relations: Partial<ProviderItemRelation>[]
+  ): Promise<ProviderItemRelation[] | null> {
+    // Deduplicar por providerId manteniendo la última entrada válida
+    const dedupMap = new Map<string, Partial<ProviderItemRelation>>();
+    for (const rel of relations) {
+      if (!rel.providerId) continue;
+      dedupMap.set(rel.providerId, rel);
+    }
+
+    const validRelations = Array.from(dedupMap.values());
+
+    // Garantizar exactamente un proveedor principal si hay al menos uno
+    let primaryAssigned = false;
+    const normalized = validRelations.map((rel) => {
+      const shouldBePrimary = !primaryAssigned && Boolean(rel.isPrimarySupplier);
+      if (shouldBePrimary) primaryAssigned = true;
+      return {
+        ...rel,
+        isPrimarySupplier: shouldBePrimary,
+      };
+    });
+
+    if (normalized.length > 0 && !primaryAssigned) {
+      normalized[0].isPrimarySupplier = true;
+    }
+
+    const keptProviderIds = new Set(normalized.map((r) => r.providerId as string));
+
+    // 1. Limpiar relaciones que ya no pertenecen al insumo
+    const { data: existingRows, error: fetchError } = await supabase
+      .from('provider_items')
+      .select('id, provider_id')
+      .eq('item_id', itemId);
+
+    if (fetchError) {
+      console.error('Error al consultar relaciones existentes de provider_items:', fetchError);
+    } else if (existingRows && existingRows.length > 0) {
+      const idsToDelete = existingRows
+        .filter((row: any) => !keptProviderIds.has(row.provider_id))
+        .map((row: any) => row.id);
+
+      if (idsToDelete.length > 0) {
+        const { error: deleteError } = await supabase
+          .from('provider_items')
+          .delete()
+          .in('id', idsToDelete);
+
+        if (deleteError) {
+          console.error('Error al eliminar relaciones obsoletas en provider_items, aplicando fallback:', deleteError);
+          await supabase
+            .from('provider_items')
+            .update({ active: false, is_primary_supplier: false })
+            .in('id', idsToDelete);
+        }
+      }
+    }
+
+    if (normalized.length === 0) {
+      return [];
+    }
+
+    // 2. Upsert de todas las relaciones vigentes con is_primary_supplier explícito
+    const dbPayloads = normalized.map((rel) => ({
+      provider_id: rel.providerId,
+      item_id: itemId,
+      supplier_product_code: rel.supplierProductCode || '',
+      purchase_unit: rel.purchaseUnit || '',
+      pack_quantity: Number(rel.packQuantity) || 1,
+      min_stock: Number(rel.minStock) || 0,
+      max_stock: Number(rel.maxStock) || 0,
+      last_purchase_price: Number(rel.lastPurchasePrice) || 0,
+      is_primary_supplier: Boolean(rel.isPrimarySupplier),
+      active: rel.active ?? true,
+    }));
+
+    const { data, error } = await supabase
+      .from('provider_items')
+      .upsert(dbPayloads, { onConflict: 'provider_id,item_id' })
+      .select('*');
+
+    if (error) {
+      console.error('Error al sincronizar relaciones proveedor-insumo en Supabase:', error);
+      return null;
+    }
+
+    return (data || []).map((row) => ({
+      id: row.id,
+      providerId: row.provider_id,
+      itemId: row.item_id,
+      supplierProductCode: row.supplier_product_code || '',
+      purchaseUnit: row.purchase_unit || '',
+      packQuantity: Number(row.pack_quantity) || 1,
+      minStock: Number(row.min_stock) || 0,
+      maxStock: Number(row.max_stock) || 0,
+      lastPurchasePrice: Number(row.last_purchase_price) || 0,
+      lastPurchaseDate: row.last_purchase_date || undefined,
+      isPrimarySupplier: row.is_primary_supplier ?? false,
+      active: row.active ?? true,
+    }));
   }
 };

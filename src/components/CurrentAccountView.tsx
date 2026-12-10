@@ -18,8 +18,14 @@ import {
   Printer,
   ChevronLeft,
   ChevronRight,
+  MapPin,
+  Filter,
+  ShoppingBag,
+  Package,
+  X,
 } from 'lucide-react';
 import { Button } from './ui/Button';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { StandardDataTable } from './ui/DataTable';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { useApp } from '../context/AppContext';
@@ -234,10 +240,15 @@ function ClientDetailView({
   onBack,
   onDataChange,
 }: ClientDetailProps) {
-  const { showToast, users, activeUserId, employees, addEmployeeConsumptionFromReceipt } = useApp();
+  const { showToast, users, activeUserId, employees, saleOrders, addEmployeeConsumptionFromReceipt } = useApp();
   const [activeTab, setActiveTab] = useState<'consumos' | 'recibos'>('consumos');
   const [selectedMovIds, setSelectedMovIds] = useState<string[]>([]);
   const [selectedRecIds, setSelectedRecIds] = useState<string[]>([]);
+
+  // Filtros en detalle de Cuenta Corriente (Solicitante, Quién retira, Destino)
+  const [filterRequester, setFilterRequester] = useState('');
+  const [filterPickedUpBy, setFilterPickedUpBy] = useState('');
+  const [filterDestination, setFilterDestination] = useState('');
 
   // Paginación de Consumos y Recibos
   const [movPage, setMovPage] = useState(1);
@@ -251,28 +262,208 @@ function ClientDetailView({
   const [viewingMovement, setViewingMovement] = useState<CurrentAccountMovement | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<ReceiptType | null>(null);
 
+  // Lookup rápido de pedidos de venta del cliente para calcular artículos y respaldo de destino
+  const clientOrdersByTicket = useMemo(() => {
+    const byTicket = new Map<string, typeof saleOrders[number]>();
+    const byNumber = new Map<number, typeof saleOrders[number]>();
+    (saleOrders || []).forEach((order) => {
+      if (order.clientId !== client.id) return;
+      if (order.billingDetails?.ticketNumber) {
+        byTicket.set(order.billingDetails.ticketNumber, order);
+      }
+      if (order.orderNumber != null) {
+        byNumber.set(order.orderNumber, order);
+      }
+    });
+    return { byTicket, byNumber };
+  }, [saleOrders, client.id]);
+
+  const getMatchedSaleOrder = (mov: CurrentAccountMovement) => {
+    if (mov.ticketNumber && clientOrdersByTicket.byTicket.has(mov.ticketNumber)) {
+      return clientOrdersByTicket.byTicket.get(mov.ticketNumber);
+    }
+    if (mov.ticketDetail) {
+      const match = mov.ticketDetail.match(/Pedido\s*#(\d+)/i);
+      if (match) {
+        const orderNum = parseInt(match[1], 10);
+        if (!isNaN(orderNum) && clientOrdersByTicket.byNumber.has(orderNum)) {
+          return clientOrdersByTicket.byNumber.get(orderNum);
+        }
+      }
+    }
+    return undefined;
+  };
+
+  const getMovementItemsCount = (mov: CurrentAccountMovement): number => {
+    const matchedOrder = getMatchedSaleOrder(mov);
+    if (matchedOrder && Array.isArray(matchedOrder.items) && matchedOrder.items.length > 0) {
+      return matchedOrder.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    }
+    if (!mov.ticketDetail) return 0;
+
+    // Quitar prefijo "Pedido #123 - " si existe
+    const cleaned = mov.ticketDetail.replace(/^Pedido\s*#\d+\s*-\s*/i, '').trim();
+    if (!cleaned) return 0;
+
+    // Buscar patrones "2x Producto" o "Producto x4"
+    let total = 0;
+    const prefixRegex = /(?:^|[,\s])(\d+(?:[.,]\d+)?)\s*x\s+/gi;
+    const suffixRegex = /\bx\s*(\d+(?:[.,]\d+)?)(?=[,\s]|$)/gi;
+
+    let m: RegExpExecArray | null;
+    while ((m = prefixRegex.exec(cleaned)) !== null) {
+      total += parseFloat(m[1].replace(',', '.')) || 0;
+    }
+    if (total === 0) {
+      while ((m = suffixRegex.exec(cleaned)) !== null) {
+        total += parseFloat(m[1].replace(',', '.')) || 0;
+      }
+    }
+    if (total > 0) return total;
+
+    // Respaldo: contar ítems separados por coma si el texto no tiene multiplicadores
+    const parts = cleaned.split(',').map((p) => p.trim()).filter(Boolean);
+    return parts.length;
+  };
+
   const clientMovements = useMemo(
-    () => movements.filter((m) => m.clientId === client.id),
-    [movements, client.id]
+    () =>
+      movements
+        .filter((m) => m.clientId === client.id)
+        .map((m) => {
+          if (m.destination) return m;
+          const matchedOrder = getMatchedSaleOrder(m);
+          const fallbackDest = matchedOrder?.billingDetails?.destination;
+          return fallbackDest ? { ...m, destination: fallbackDest } : m;
+        }),
+    [movements, client.id, clientOrdersByTicket]
   );
+
   const clientReceipts = useMemo(
     () => receipts.filter((r) => r.clientId === client.id),
     [receipts, client.id]
   );
 
-  // Resetear páginas al cambiar de cliente o tamaño de página
+  // Opciones dinámicas de filtros
+  const requesterFilterOptions = useMemo(() => {
+    const values = new Set<string>();
+    let hasEmpty = false;
+    clientMovements.forEach((m) => {
+      const val = (m.requester || '').trim();
+      if (val) values.add(val);
+      else hasEmpty = true;
+    });
+    const opts = Array.from(values)
+      .sort((a, b) => a.localeCompare(b, 'es'))
+      .map((v) => ({ value: v, label: v }));
+    if (hasEmpty && clientMovements.length > 0) {
+      opts.push({ value: '__EMPTY__', label: 'Sin solicitante' });
+    }
+    return opts;
+  }, [clientMovements]);
+
+  const pickedUpByFilterOptions = useMemo(() => {
+    const values = new Set<string>();
+    let hasEmpty = false;
+    clientMovements.forEach((m) => {
+      const val = (m.pickedUpBy || '').trim();
+      if (val) values.add(val);
+      else hasEmpty = true;
+    });
+    const opts = Array.from(values)
+      .sort((a, b) => a.localeCompare(b, 'es'))
+      .map((v) => ({ value: v, label: v }));
+    if (hasEmpty && clientMovements.length > 0) {
+      opts.push({ value: '__EMPTY__', label: 'Sin quién retira' });
+    }
+    return opts;
+  }, [clientMovements]);
+
+  const destinationFilterOptions = useMemo(() => {
+    const values = new Set<string>();
+    let hasEmpty = false;
+    (client.destinations || []).forEach((d) => {
+      const clean = (d || '').trim();
+      if (clean) values.add(clean);
+    });
+    clientMovements.forEach((m) => {
+      const val = (m.destination || '').trim();
+      if (val) values.add(val);
+      else hasEmpty = true;
+    });
+    const opts = Array.from(values)
+      .sort((a, b) => a.localeCompare(b, 'es'))
+      .map((v) => ({ value: v, label: v }));
+    if (hasEmpty && clientMovements.length > 0) {
+      opts.push({ value: '__EMPTY__', label: 'Sin destino' });
+    }
+    return opts;
+  }, [clientMovements, client.destinations]);
+
+  const hasActiveFilters = Boolean(filterRequester || filterPickedUpBy || filterDestination);
+
+  const filteredMovements = useMemo(() => {
+    return clientMovements.filter((m) => {
+      if (filterRequester) {
+        const val = (m.requester || '').trim();
+        if (filterRequester === '__EMPTY__') {
+          if (val !== '') return false;
+        } else if (val.toLowerCase() !== filterRequester.toLowerCase()) {
+          return false;
+        }
+      }
+      if (filterPickedUpBy) {
+        const val = (m.pickedUpBy || '').trim();
+        if (filterPickedUpBy === '__EMPTY__') {
+          if (val !== '') return false;
+        } else if (val.toLowerCase() !== filterPickedUpBy.toLowerCase()) {
+          return false;
+        }
+      }
+      if (filterDestination) {
+        const val = (m.destination || '').trim();
+        if (filterDestination === '__EMPTY__') {
+          if (val !== '') return false;
+        } else if (val.toLowerCase() !== filterDestination.toLowerCase()) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [clientMovements, filterRequester, filterPickedUpBy, filterDestination]);
+
+  // Indicadores calculados sobre los consumos filtrados
+  const filteredOrdersCount = filteredMovements.length;
+  const filteredArticlesCount = useMemo(
+    () => filteredMovements.reduce((sum, mov) => sum + getMovementItemsCount(mov), 0),
+    [filteredMovements, clientOrdersByTicket]
+  );
+  const filteredTotalAmount = useMemo(
+    () => filteredMovements.reduce((sum, mov) => sum + mov.total, 0),
+    [filteredMovements]
+  );
+
+  // Resetear páginas y filtros al cambiar de cliente
   useEffect(() => {
     setMovPage(1);
     setRecPage(1);
+    setFilterRequester('');
+    setFilterPickedUpBy('');
+    setFilterDestination('');
   }, [client.id]);
 
-  const movTotalPages = Math.max(1, Math.ceil(clientMovements.length / movPageSize));
+  // Resetear página de consumos al cambiar filtros
+  useEffect(() => {
+    setMovPage(1);
+  }, [filterRequester, filterPickedUpBy, filterDestination]);
+
+  const movTotalPages = Math.max(1, Math.ceil(filteredMovements.length / movPageSize));
   const safeMovPage = Math.min(movPage, movTotalPages);
   const movStartIdx = (safeMovPage - 1) * movPageSize;
-  const movEndIdx = Math.min(movStartIdx + movPageSize, clientMovements.length);
+  const movEndIdx = Math.min(movStartIdx + movPageSize, filteredMovements.length);
   const paginatedMovements = useMemo(
-    () => clientMovements.slice(movStartIdx, movEndIdx),
-    [clientMovements, movStartIdx, movEndIdx]
+    () => filteredMovements.slice(movStartIdx, movEndIdx),
+    [filteredMovements, movStartIdx, movEndIdx]
   );
 
   const recTotalPages = Math.max(1, Math.ceil(clientReceipts.length / recPageSize));
@@ -534,6 +725,119 @@ function ClientDetailView({
       {/* TAB: CONSUMOS */}
       {activeTab === 'consumos' && (
         <div className="space-y-3">
+          {/* Barra de Filtros + Indicadores de Pedidos y Artículos */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-indigo-600" />
+                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  Filtros de Consumo
+                </h4>
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterRequester('');
+                    setFilterPickedUpBy('');
+                    setFilterDestination('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Limpiar filtros</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 block">Solicitante</label>
+                <SearchableSelect
+                  options={requesterFilterOptions}
+                  value={filterRequester}
+                  onChange={setFilterRequester}
+                  placeholder="Todos los solicitantes"
+                  searchPlaceholder="Buscar solicitante..."
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 block">Quién retira</label>
+                <SearchableSelect
+                  options={pickedUpByFilterOptions}
+                  value={filterPickedUpBy}
+                  onChange={setFilterPickedUpBy}
+                  placeholder="Todos"
+                  searchPlaceholder="Buscar quién retira..."
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-600 block">Destino</label>
+                <SearchableSelect
+                  options={destinationFilterOptions}
+                  value={filterDestination}
+                  onChange={setFilterDestination}
+                  placeholder="Todos los destinos"
+                  searchPlaceholder="Buscar destino..."
+                />
+              </div>
+            </div>
+
+            {/* Indicadores KPI de los consumos filtrados */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+              <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-[10px] text-indigo-700 font-bold uppercase tracking-wide">
+                    Cantidad de Pedidos
+                  </p>
+                  <p className="text-lg font-black text-slate-900 leading-tight">
+                    {filteredOrdersCount}
+                    {hasActiveFilters && (
+                      <span className="text-[11px] font-semibold text-slate-500 ml-1.5">
+                        / {clientMovements.length}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <Package className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-[10px] text-amber-800 font-bold uppercase tracking-wide">
+                    Cantidad de Artículos
+                  </p>
+                  <p className="text-lg font-black text-slate-900 leading-tight">
+                    {Number.isInteger(filteredArticlesCount)
+                      ? filteredArticlesCount
+                      : Number(filteredArticlesCount.toFixed(2))}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-[10px] text-emerald-800 font-bold uppercase tracking-wide">
+                    {hasActiveFilters ? 'Total Filtrado' : 'Total Consumos'}
+                  </p>
+                  <p className="text-lg font-black text-slate-900 leading-tight">
+                    {fmt(filteredTotalAmount)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {selectedMovIds.length > 0 && (
             <div className="flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">
               <p className="text-xs font-semibold text-amber-800">
@@ -581,6 +885,7 @@ function ClientDetailView({
                     <th className="py-3 px-4 text-left">Detalle de Ticket</th>
                     <th className="py-3 px-4 text-left">Solicitante</th>
                     <th className="py-3 px-4 text-left">Quién retira</th>
+                    <th className="py-3 px-4 text-left">Destino</th>
                     <th className="py-3 px-4 text-center">Estado</th>
                     <th className="py-3 px-4 text-center w-12">Ver</th>
                   </tr>
@@ -588,10 +893,14 @@ function ClientDetailView({
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {paginatedMovements.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                      <td colSpan={10} className="py-12 text-center text-slate-400">
                         <div className="flex flex-col items-center gap-2">
                           <FileText className="w-8 h-8 text-slate-300" />
-                          <p className="font-semibold text-slate-600">No hay consumos registrados</p>
+                          <p className="font-semibold text-slate-600">
+                            {hasActiveFilters
+                              ? 'No hay consumos que coincidan con los filtros seleccionados'
+                              : 'No hay consumos registrados'}
+                          </p>
                         </div>
                       </td>
                     </tr>
@@ -639,6 +948,16 @@ function ClientDetailView({
                           <td className="py-3.5 px-4 text-slate-700 font-medium whitespace-nowrap">
                             {mov.pickedUpBy || <span className="text-slate-400">-</span>}
                           </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {mov.destination ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold">
+                                <MapPin className="w-3 h-3 text-indigo-500" />
+                                {mov.destination}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
                           <td className="py-3.5 px-4 text-center">
                             <StateBadge state={state} />
                           </td>
@@ -663,7 +982,7 @@ function ClientDetailView({
               currentPage={safeMovPage}
               totalPages={movTotalPages}
               pageSize={movPageSize}
-              totalItems={clientMovements.length}
+              totalItems={filteredMovements.length}
               startIndex={movStartIdx}
               endIndex={movEndIdx}
               onPageChange={setMovPage}
@@ -877,7 +1196,7 @@ function ClientDetailView({
         <CCReceiptPreviewModal
           receipt={viewingReceipt}
           client={client}
-          movements={movements}
+          movements={clientMovements}
           onClose={() => setViewingReceipt(null)}
         />
       )}
@@ -1014,13 +1333,18 @@ export function CurrentAccountView() {
     },
   ];
 
-  if (selectedClient) {
+  const activeSelectedClient = useMemo(
+    () => (selectedClient ? clients.find((c) => c.id === selectedClient.id) || selectedClient : null),
+    [selectedClient, clients]
+  );
+
+  if (activeSelectedClient) {
     return (
       <ClientDetailView
-        client={selectedClient}
+        client={activeSelectedClient}
         movements={movements}
         receipts={receipts}
-        isEmployee={!!selectedClient.isEmployee || EMPLOYEE_CLIENT_IDS.includes(selectedClient.id)}
+        isEmployee={!!activeSelectedClient.isEmployee || EMPLOYEE_CLIENT_IDS.includes(activeSelectedClient.id)}
         onBack={() => setSelectedClient(null)}
         onDataChange={handleDataChange}
       />

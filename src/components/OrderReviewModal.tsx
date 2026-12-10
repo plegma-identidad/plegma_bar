@@ -12,30 +12,60 @@ import {
   DollarSign,
   AlertCircle,
   FileText,
+  Edit2,
 } from 'lucide-react';
 
 interface OrderReviewModalProps {
   provider: Provider;
+  orderToEdit?: Order | null;
   onClose: () => void;
   onOrderConfirmed: (order: Order) => void;
 }
 
 export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
   provider,
+  orderToEdit = null,
   onClose,
   onOrderConfirmed,
 }) => {
-  const { items, providerItems, createOrder, receptionHours, userRole } = useApp();
+  const { items, providerItems, createOrder, updateOrder, receptionHours, userRole, showToast } = useApp();
+  const isEditMode = Boolean(orderToEdit);
 
   // Find provider items
   const pItemRels = providerItems.filter((pi) => pi.providerId === provider.id && pi.active);
   const pItems = items.filter((item) => pItemRels.some((rel) => rel.itemId === item.id));
 
-  // Current items included in order review (allows adding extra items)
-  const [currentItems, setCurrentItems] = useState<Item[]>(pItems);
+  // Current items included in order review (en modo edición precarga los ítems del pedido existente)
+  const [currentItems, setCurrentItems] = useState<Item[]>(() => {
+    if (orderToEdit && Array.isArray(orderToEdit.items) && orderToEdit.items.length > 0) {
+      return orderToEdit.items.map((ordItem) => {
+        const found = items.find((it) => it.id === ordItem.itemId);
+        if (found) return found;
+        return {
+          id: ordItem.itemId,
+          code: 'INS',
+          name: ordItem.itemName,
+          description: ordItem.itemName,
+          category: provider.rubro || 'General',
+          subcategory: '',
+          brand: '',
+          storageUnit: ordItem.unit || 'un',
+          purchaseUnit: ordItem.unit || 'un',
+          packQuantity: 1,
+          location: 'Depósito',
+          currentStock: 0,
+          minStock: 0,
+          maxStock: 0,
+          currentPrice: ordItem.referencePrice || 0,
+          active: true,
+        };
+      });
+    }
+    return pItems;
+  });
   const [selectedExtraItemId, setSelectedExtraItemId] = useState<string>('');
 
-  // Initialize order items with calculated suggested quantities
+  // Initialize order items with existing order quantities (edit mode) or suggested quantities (create mode)
   const [orderItemsMap, setOrderItemsMap] = useState<{
     [itemId: string]: {
       suggestedQty: number;
@@ -55,6 +85,19 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
       };
     } = {};
 
+    if (orderToEdit && Array.isArray(orderToEdit.items) && orderToEdit.items.length > 0) {
+      orderToEdit.items.forEach((ordItem) => {
+        initial[ordItem.itemId] = {
+          suggestedQty: Math.max(1, Number(ordItem.suggestedQty) || Number(ordItem.finalQty) || 1),
+          finalQty: Math.max(1, Number(ordItem.finalQty) || 1),
+          refPrice: Number(ordItem.referencePrice) || 0,
+          notes: ordItem.itemNotes || '',
+          active: true,
+        };
+      });
+      return initial;
+    }
+
     pItems.forEach((item) => {
       const diffToMax = Math.max(0, item.maxStock - item.currentStock);
       const suggestedPacks = Math.ceil(diffToMax / (item.packQuantity || 1));
@@ -72,12 +115,16 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
   });
 
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState<string>(() => {
+    if (orderToEdit?.expectedDeliveryDate) {
+      return orderToEdit.expectedDeliveryDate.split('T')[0];
+    }
     const d = new Date();
     d.setDate(d.getDate() + (provider.habitualLeadTimeDays || 1));
     return d.toISOString().split('T')[0];
   });
 
-  const [generalNotes, setGeneralNotes] = useState<string>('');
+  const [generalNotes, setGeneralNotes] = useState<string>(orderToEdit?.generalNotes || '');
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleQtyChange = (itemId: string, newQty: number) => {
     setOrderItemsMap((prev) => ({
@@ -145,7 +192,8 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
     return sum + (entry ? entry.finalQty * entry.refPrice : 0);
   }, 0);
 
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
+    if (isSaving) return;
     if (selectedItemsList.length === 0) {
       alert('Debe incluir al menos un insumo en el pedido.');
       return;
@@ -164,28 +212,59 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
       };
     });
 
-    const newId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'ord-' + Date.now();
+    setIsSaving(true);
+    try {
+      if (orderToEdit) {
+        const paid = Number(orderToEdit.paidAmount) || 0;
+        const nextRemainingDebt = Math.max(0, estimatedTotalSum - paid);
+        const nextPaymentStatus: Order['paymentStatus'] =
+          nextRemainingDebt === 0 && estimatedTotalSum > 0
+            ? 'Pagado'
+            : paid > 0
+            ? 'Pago parcial'
+            : 'Pendiente de pago';
 
-    const newOrder: Order = {
-      id: newId,
-      orderNumber: 'PED-2026-' + Math.floor(1000 + Math.random() * 9000),
-      date: new Date().toISOString(),
-      providerId: provider.id,
-      expectedDeliveryDate,
-      userId: `usr-${userRole}`,
-      userName: `Usuario (${userRole.toUpperCase()})`,
-      status: 'Pendiente de entrega',
-      items: orderItems,
-      generalNotes,
-      receptionHoursSnapshot: receptionHours,
-      estimatedTotal: estimatedTotalSum,
-      paymentStatus: 'Pendiente de pago',
-      paidAmount: 0,
-      remainingDebt: estimatedTotalSum,
-    };
+        const updatedOrder: Order = {
+          ...orderToEdit,
+          expectedDeliveryDate,
+          items: orderItems,
+          generalNotes,
+          estimatedTotal: estimatedTotalSum,
+          remainingDebt: nextRemainingDebt,
+          paymentStatus: nextPaymentStatus,
+        };
 
-    createOrder(newOrder);
-    onOrderConfirmed(newOrder);
+        await updateOrder(updatedOrder);
+        showToast(`Pedido #${updatedOrder.orderNumber} modificado correctamente.`, 'success');
+        onOrderConfirmed(updatedOrder);
+        return;
+      }
+
+      const newId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'ord-' + Date.now();
+
+      const newOrder: Order = {
+        id: newId,
+        orderNumber: 'PED-2026-' + Math.floor(1000 + Math.random() * 9000),
+        date: new Date().toISOString(),
+        providerId: provider.id,
+        expectedDeliveryDate,
+        userId: `usr-${userRole}`,
+        userName: `Usuario (${userRole.toUpperCase()})`,
+        status: 'Pendiente de entrega',
+        items: orderItems,
+        generalNotes,
+        receptionHoursSnapshot: receptionHours,
+        estimatedTotal: estimatedTotalSum,
+        paymentStatus: 'Pendiente de pago',
+        paidAmount: 0,
+        remainingDebt: estimatedTotalSum,
+      };
+
+      createOrder(newOrder);
+      onOrderConfirmed(newOrder);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -194,13 +273,22 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
         {/* Top Header */}
         <div className="bg-slate-900 text-white p-5 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-orange-600 text-white flex items-center justify-center font-bold shadow-md">
-              <ShoppingCart className="w-5 h-5" />
+            <div className={`w-10 h-10 rounded-xl ${isEditMode ? 'bg-amber-500 text-slate-950' : 'bg-orange-600 text-white'} flex items-center justify-center font-bold shadow-md`}>
+              {isEditMode ? <Edit2 className="w-5 h-5" /> : <ShoppingCart className="w-5 h-5" />}
             </div>
             <div>
-              <h3 className="font-extrabold text-base tracking-tight">
-                Generación y Revisión de Pedido a Proveedor
-              </h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-extrabold text-base tracking-tight">
+                  {isEditMode
+                    ? `Modificar Pedido #${orderToEdit?.orderNumber}`
+                    : 'Generación y Revisión de Pedido a Proveedor'}
+                </h3>
+                {isEditMode && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold">
+                    {orderToEdit?.status}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-orange-300 font-medium">
                 Proveedor: {provider.name} • Cierre: {provider.cutoffTime} hs
               </p>
@@ -393,10 +481,17 @@ export const OrderReviewModal: React.FC<OrderReviewModalProps> = ({
 
           <button
             onClick={handleConfirmOrder}
-            className="flex items-center justify-center gap-2 px-6 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition"
+            disabled={isSaving}
+            className="flex items-center justify-center gap-2 px-6 py-2.5 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Confirmar y Emitir Pedido al Proveedor</span>
+            <span>
+              {isSaving
+                ? 'Guardando...'
+                : isEditMode
+                ? 'Guardar Modificaciones del Pedido'
+                : 'Confirmar y Emitir Pedido al Proveedor'}
+            </span>
           </button>
         </div>
       </div>

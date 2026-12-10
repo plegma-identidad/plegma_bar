@@ -495,6 +495,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       notes: billingData.notes,
       requester: billingData.requester,
       pickedUpBy: billingData.pickedUpBy,
+      destination: billingData.destination,
     });
 
     if (res.success) {

@@ -35,6 +35,7 @@ export const clientsService = {
       active: row.active ?? true,
       allCenters: row.all_centers ?? true,
       assignedCenterIds: centerMap[row.id] || [],
+      destinations: Array.isArray(row.destinations) ? row.destinations : [],
     }));
   },
 
@@ -60,17 +61,33 @@ export const clientsService = {
       email: client.email || '',
       active: client.active ?? true,
       all_centers: client.allCenters ?? true,
+      destinations: client.hasCurrentAccount ? (client.destinations || []) : [],
     };
 
     if (!isNew) {
       dbPayload.id = client.id;
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('clients')
       .upsert(dbPayload)
       .select('*')
       .single();
+
+    // Fallback seguro si la columna destinations aún no fue agregada en Supabase
+    if (error && (error.code === 'PGRST204' || error.code === '42703' || (error.message || '').includes('destinations'))) {
+      console.warn(
+        'Columna "destinations" no encontrada en public.clients. Ejecute supabase/migrations_cc_destinations.sql en Supabase SQL Editor.'
+      );
+      const { destinations: _ignored, ...fallbackPayload } = dbPayload;
+      const retry = await supabase
+        .from('clients')
+        .upsert(fallbackPayload)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.error('Error al guardar cliente en Supabase:', error);
@@ -100,6 +117,11 @@ export const clientsService = {
       active: data.active ?? true,
       allCenters: data.all_centers ?? true,
       assignedCenterIds: assignedIds,
+      destinations: Array.isArray(data.destinations)
+        ? data.destinations
+        : client.hasCurrentAccount
+        ? client.destinations || []
+        : [],
     };
   },
 

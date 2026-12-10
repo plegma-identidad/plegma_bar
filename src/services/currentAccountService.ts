@@ -32,6 +32,7 @@ export const currentAccountService = {
         ticketNumber: row.ticket_number || undefined,
         requester: row.requester || undefined,
         pickedUpBy: row.picked_up_by || undefined,
+        destination: row.destination || undefined,
         lineState: row.line_state || 'Pendiente',
       }));
     } catch (err) {
@@ -56,15 +57,31 @@ export const currentAccountService = {
         ticket_number: mov.ticketNumber || null,
         requester: mov.requester || null,
         picked_up_by: mov.pickedUpBy || null,
+        destination: mov.destination || null,
         line_state: mov.lineState || 'Pendiente',
         center_id: getWriteCenterId(),
       };
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('current_account_movements')
         .insert(payload)
         .select('*')
         .single();
+
+      // Fallback seguro si la columna destination aún no fue agregada en Supabase
+      if (error && (error.code === 'PGRST204' || error.code === '42703' || (error.message || '').includes('destination'))) {
+        console.warn(
+          'Columna "destination" no encontrada en public.current_account_movements. Ejecute supabase/migrations_cc_destinations.sql en Supabase SQL Editor.'
+        );
+        const { destination: _ignored, ...fallbackPayload } = payload;
+        const retry = await supabase
+          .from('current_account_movements')
+          .insert(fallbackPayload)
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         console.error('Error al guardar movimiento de CC en Supabase:', error);

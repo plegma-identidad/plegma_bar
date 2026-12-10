@@ -66,6 +66,7 @@ function MainLayout() {
   const [selectedProviderForSheet, setSelectedProviderForSheet] = useState<Provider | null>(null);
   const [stockCountProvider, setStockCountProvider] = useState<Provider | null>(null);
   const [orderReviewProvider, setOrderReviewProvider] = useState<Provider | null>(null);
+  const [orderToEdit, setOrderToEdit] = useState<Order | null>(null);
   const [activeOrderForDocument, setActiveOrderForDocument] = useState<Order | null>(null);
   const [receivingOrder, setReceivingOrder] = useState<Order | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -176,6 +177,13 @@ function MainLayout() {
 
   const handleStartOrderReview = (provider: Provider) => {
     setSelectedProviderForSheet(null);
+    setOrderToEdit(null);
+    setOrderReviewProvider(provider);
+  };
+
+  const handleEditOrder = (provider: Provider, order: Order) => {
+    setSelectedProviderForSheet(null);
+    setOrderToEdit(order);
     setOrderReviewProvider(provider);
   };
 
@@ -203,12 +211,14 @@ function MainLayout() {
     setStockCountProvider(null);
     const prov = providers.find((p) => p.id === count.providerId);
     if (prov) {
+      setOrderToEdit(null);
       setOrderReviewProvider(prov);
     }
   };
 
   const handleOrderConfirmed = (newOrder: Order) => {
     setOrderReviewProvider(null);
+    setOrderToEdit(null);
     setActiveOrderForDocument(newOrder);
   };
 
@@ -329,6 +339,7 @@ function MainLayout() {
             onSelectProvider={handleSelectProvider}
             onStartStockCount={handleStartStockCount}
             onStartOrderReview={handleStartOrderReview}
+            onEditOrder={handleEditOrder}
             onReceiveGoods={handleReceiveGoods}
             onRecordPayment={handleRecordPayment}
             onNewProvider={() => setEditingProvider('new')}
@@ -342,11 +353,15 @@ function MainLayout() {
               const ord = orders.find((o) => o.id === orderId);
               if (ord) setActiveOrderForDocument(ord);
             }}
+            onEditOrder={handleEditOrder}
             onReceiveGoods={(prov, ord) => setReceivingOrder(ord)}
             onRecordPayment={(ord) => {
               // Direct payment inside inbox
             }}
-            onNewOrder={(prov) => setOrderReviewProvider(prov)}
+            onNewOrder={(prov) => {
+              setOrderToEdit(null);
+              setOrderReviewProvider(prov);
+            }}
           />
         )}
 
@@ -413,6 +428,7 @@ function MainLayout() {
           onClose={() => setSelectedProviderForSheet(null)}
           onStartStockCount={() => handleStartStockCount(selectedProviderForSheet)}
           onStartOrderReview={() => handleStartOrderReview(selectedProviderForSheet)}
+          onEditOrder={(ord) => handleEditOrder(selectedProviderForSheet, ord)}
           onReceiveGoods={() => handleReceiveGoods(selectedProviderForSheet)}
           onRecordPayment={() => handleRecordPayment(selectedProviderForSheet)}
           onViewOrderDocument={(orderId) => {
@@ -431,11 +447,15 @@ function MainLayout() {
         />
       )}
 
-      {/* MODAL 3: Order Review & Confirmation */}
+      {/* MODAL 3: Order Review & Confirmation (Create or Edit Confirmed Order) */}
       {orderReviewProvider && (
         <OrderReviewModal
           provider={orderReviewProvider}
-          onClose={() => setOrderReviewProvider(null)}
+          orderToEdit={orderToEdit}
+          onClose={() => {
+            setOrderReviewProvider(null);
+            setOrderToEdit(null);
+          }}
           onOrderConfirmed={handleOrderConfirmed}
         />
       )}

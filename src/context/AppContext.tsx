@@ -191,9 +191,11 @@ interface AppContextType {
   itemCategories: ConfigOption[];
   itemSubcategories: ConfigOption[];
   itemUnits: ConfigOption[];
+  clientDestinations: ConfigOption[];
   setItemCategories: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   setItemSubcategories: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   setItemUnits: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
+  setClientDestinations: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   employees: Employee[];
   addOrUpdateEmployee: (emp: Employee) => void;
   toggleEmployeeStatus: (employeeId: string) => void;
@@ -358,6 +360,7 @@ interface AppContextType {
 
   // Orders
   createOrder: (order: Order) => void;
+  updateOrder: (order: Order) => Promise<void>;
   updateOrderStatus: (orderId: string, newStatus: ProcessState) => void;
   deleteOrder: (orderId: string) => Promise<void>;
   clearAllOrders: () => Promise<void>;
@@ -390,7 +393,7 @@ interface AppContextType {
   // Items & Providers CRUD
   updateReceptionHours: (config: ReceptionHoursConfig) => void;
   addOrUpdateProvider: (provider: Provider) => Promise<Provider | null>;
-  addOrUpdateItem: (item: Item, providerRelations?: Partial<ProviderItemRelation>[]) => void;
+  addOrUpdateItem: (item: Item, providerRelations?: Partial<ProviderItemRelation>[]) => Promise<void>;
 
   // Reset
   resetToDefaults: () => void;
@@ -472,6 +475,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [productionSubcategories, setProductionSubcategories] = useState<ConfigOption[]>([]);
   const [productionUnits, setProductionUnits] = useState<ConfigOption[]>([]);
   const [productionWarehouses, setProductionWarehouses] = useState<ConfigOption[]>([]);
+  const [clientDestinations, setClientDestinations] = useState<ConfigOption[]>([]);
 
   // Limpiar localStorage legado de opciones de configuración, proveedores, clientes, insumos, empleados, usuarios, comandas, caja, CC y consumos
   useEffect(() => {
@@ -504,7 +508,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     const fetchInitialDataFromSupabase = async () => {
       try {
-        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders] = await Promise.all([
+        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders, fetchedClientDests] = await Promise.all([
           configService.getByType('category'),
           configService.getByType('subcategory'),
           configService.getByType('unit'),
@@ -534,10 +538,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           configService.getByType('production_warehouse'),
           combosService.getAll(),
           purchaseOrdersService.getAll(),
+          configService.getByType('client_destination'),
         ]);
         setItemCategories(cats);
         setItemSubcategories(subcats);
         setItemUnits(units);
+        setClientDestinations(fetchedClientDests || []);
         setSaleCategories(saleCats && saleCats.length > 0 ? saleCats : [
           { id: 'scat-1', name: 'Hamburguesas', active: true },
           { id: 'scat-2', name: 'Pizzas', active: true },
@@ -654,6 +660,39 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       fetchInitialDataFromSupabase();
     }
   }, [activeCenterId]);
+
+  const saveClientDestinations = async (action: React.SetStateAction<ConfigOption[]>) => {
+    const prev = clientDestinations;
+    const next = typeof action === 'function' ? action(prev) : action;
+    setClientDestinations(next);
+
+    try {
+      const prevMap = new Map<string, ConfigOption>(prev.map((o) => [o.id, o]));
+      const nextIds = new Set(next.map((o) => o.id));
+
+      for (const p of prev) {
+        if (!nextIds.has(p.id) && !p.id.startsWith('opt-') && !p.id.startsWith('dest-')) {
+          await configService.delete(p.id);
+        }
+      }
+
+      for (const item of next) {
+        if (item.id.startsWith('opt-') || item.id.startsWith('dest-')) {
+          await configService.create('client_destination', item.name, item.active);
+        } else if (prevMap.has(item.id)) {
+          const old = prevMap.get(item.id)!;
+          if (old.name !== item.name || old.active !== item.active) {
+            await configService.update(item.id, { name: item.name, active: item.active });
+          }
+        }
+      }
+
+      const fresh = await configService.getByType('client_destination');
+      setClientDestinations(fresh);
+    } catch (e) {
+      console.error('Error al sincronizar destinos de clientes con Supabase:', e);
+    }
+  };
 
   const saveItemCategories = async (action: React.SetStateAction<ConfigOption[]>) => {
     const prev = itemCategories;
@@ -3329,6 +3368,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!client || !client.hasCurrentAccount) {
         return { success: false, message: `El cliente "${billing.clientName}" no está habilitado para Cuenta Corriente (R05).` };
       }
+      const clientDests = (client.destinations || []).map((d) => d.trim()).filter(Boolean);
+      if (clientDests.length > 0 && !billing.destination?.trim()) {
+        return { success: false, message: `Debe seleccionar un Destino obligatorio para facturar en Cuenta Corriente al cliente "${billing.clientName}".` };
+      }
     }
 
     // [R06] Restricción Consumo Empleado
@@ -3408,6 +3451,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ticketNumber: ticketNum,
         requester: billing.requester?.trim() || undefined,
         pickedUpBy: billing.pickedUpBy?.trim() || undefined,
+        destination: billing.destination?.trim() || undefined,
         lineState: 'Pendiente',
       };
       setCcMovements((prev) => [ccMovement, ...prev]);
@@ -4025,6 +4069,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     logAudit('Crear Pedido', 'pedido', order.id, `Pedido #${order.orderNumber} por $${order.estimatedTotal.toLocaleString('es-AR')}`);
   };
 
+  const updateOrder = async (updatedOrder: Order) => {
+    setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+    await purchaseOrdersService.update(updatedOrder, true);
+    logAudit(
+      'Modificar Pedido',
+      'pedido',
+      updatedOrder.id,
+      `Pedido #${updatedOrder.orderNumber} modificado · Total est.: $${updatedOrder.estimatedTotal.toLocaleString('es-AR')}`
+    );
+  };
+
   const updateOrderStatus = (orderId: string, newStatus: ProcessState) => {
     setOrders((prev) => {
       const updated = prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o));
@@ -4319,24 +4374,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return [savedItem, ...prev];
     });
 
-    if (providerRelations && providerRelations.length > 0) {
-      for (const rel of providerRelations) {
-        if (!rel.providerId) continue;
-        const savedRel = await itemsService.saveProviderRelation({
-          ...rel,
-          itemId: savedItem.id,
-        });
-        if (savedRel) {
-          setProviderItems((prev) => {
-            const idx = prev.findIndex((r) => r.providerId === savedRel.providerId && r.itemId === savedRel.itemId);
-            if (idx >= 0) {
-              const copy = [...prev];
-              copy[idx] = savedRel;
-              return copy;
-            }
-            return [...prev, savedRel];
-          });
-        }
+    if (providerRelations !== undefined) {
+      const syncedRelations = await itemsService.syncProviderRelations(savedItem.id, providerRelations);
+      if (syncedRelations !== null) {
+        setProviderItems((prev) => [
+          ...prev.filter((r) => r.itemId !== savedItem.id),
+          ...syncedRelations,
+        ]);
       }
     }
 
@@ -4611,6 +4655,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateProviderDays,
         saveStockCount,
         createOrder,
+        updateOrder,
         updateOrderStatus,
         deleteOrder,
         clearAllOrders,
@@ -4626,9 +4671,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         itemCategories,
         itemSubcategories,
         itemUnits,
+        clientDestinations,
         setItemCategories: saveItemCategories as any,
         setItemSubcategories: saveItemSubcategories as any,
         setItemUnits: saveItemUnits as any,
+        setClientDestinations: saveClientDestinations as any,
         saleCategories,
         saleSubcategories,
         setSaleCategories: saveSaleCategories as any,

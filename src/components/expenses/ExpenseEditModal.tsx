@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Expense, Provider, OperativeCashBox } from '../../types';
 import { expensesService } from '../../services/expensesService';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import {
   X,
   Edit2,
@@ -176,21 +177,27 @@ export const ExpenseEditModal: React.FC<ExpenseEditModalProps> = ({
             <label className="block text-slate-700 font-extrabold mb-1.5 uppercase tracking-wider text-[11px]">
               Proveedor Asignado
             </label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <select
-                value={providerId}
-                onChange={(e) => setProviderId(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-xl font-bold text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                <option value="">-- Proveedor eventual / sin asignar --</option>
-                {activeProviders.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} {p.rubro ? `(${p.rubro})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              options={activeProviders
+                .slice()
+                .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                .map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  sublabel: [
+                    p.commercialName && p.commercialName !== p.name ? p.commercialName : '',
+                    p.rubro || 'General',
+                    p.code || '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                }))}
+              value={providerId}
+              onChange={setProviderId}
+              placeholder="-- Proveedor eventual / sin asignar --"
+              searchPlaceholder="Buscar proveedor por nombre, rubro o código..."
+              className="bg-white"
+            />
           </div>
 
           {/* Caja Sugerida */}

@@ -1,4 +1,4 @@
-﻿import { supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { ConfigOption } from '../types';
 
 export type ConfigOptionType =
@@ -13,7 +13,8 @@ export type ConfigOptionType =
   | 'production_category'
   | 'production_subcategory'
   | 'production_unit'
-  | 'production_warehouse';
+  | 'production_warehouse'
+  | 'client_destination';
 
 export const configService = {
   /**

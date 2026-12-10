@@ -23,6 +23,7 @@ export const providersService = {
       commercialName: row.commercial_name || '',
       rubro: row.rubro || '',
       subrubro: row.subrubro || '',
+      logoUrl: row.logo_url || undefined,
       cuit: row.cuit || '',
       phone: row.phone || '',
       whatsapp: row.whatsapp || '',
@@ -58,6 +59,7 @@ export const providersService = {
       commercial_name: provider.commercialName,
       rubro: provider.rubro,
       subrubro: provider.subrubro,
+      logo_url: provider.logoUrl ?? null,
       cuit: provider.cuit,
       phone: provider.phone,
       whatsapp: provider.whatsapp,
@@ -84,11 +86,26 @@ export const providersService = {
       dbPayload.id = provider.id;
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('providers')
       .upsert(dbPayload)
       .select('*')
       .single();
+
+    // Fallback seguro si la columna logo_url aún no fue agregada en Supabase
+    if (error && (error.code === 'PGRST204' || error.code === '42703' || (error.message || '').includes('logo_url'))) {
+      console.warn(
+        'Columna "logo_url" no encontrada en public.providers. Ejecute supabase/migrations_provider_card_photo.sql en Supabase SQL Editor.'
+      );
+      const { logo_url: _ignored, ...fallbackPayload } = dbPayload;
+      const retry = await supabase
+        .from('providers')
+        .upsert(fallbackPayload)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.error('Error al guardar proveedor en Supabase:', error);
@@ -102,6 +119,7 @@ export const providersService = {
       commercialName: data.commercial_name || '',
       rubro: data.rubro || '',
       subrubro: data.subrubro || '',
+      logoUrl: data.logo_url !== undefined ? (data.logo_url || undefined) : (provider.logoUrl || undefined),
       cuit: data.cuit || '',
       phone: data.phone || '',
       whatsapp: data.whatsapp || '',

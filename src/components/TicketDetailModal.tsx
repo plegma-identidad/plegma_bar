@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, FileText, Calendar, DollarSign, User, UserCheck } from 'lucide-react';
+import { X, FileText, Calendar, DollarSign, User, UserCheck, MapPin } from 'lucide-react';
 import { Button } from './ui/Button';
 import { CurrentAccountMovement, Client } from '../types';
 
@@ -82,7 +82,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl space-y-0.5">
                 <p className="text-[10px] text-amber-700 uppercase font-bold flex items-center gap-1">
                   <User className="w-3 h-3 text-amber-600" /> Solicitante
@@ -95,6 +95,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   <UserCheck className="w-3 h-3 text-amber-600" /> Quién retira
                 </p>
                 <p className="font-bold text-slate-800">{movement.pickedUpBy || 'No informado'}</p>
+              </div>
+
+              <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-xl space-y-0.5">
+                <p className="text-[10px] text-indigo-700 uppercase font-bold flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-indigo-600" /> Destino
+                </p>
+                <p className="font-bold text-slate-800">{movement.destination || 'No informado'}</p>
               </div>
             </div>
 

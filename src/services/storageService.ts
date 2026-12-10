@@ -476,4 +476,90 @@ export const storageService = {
       return {};
     }
   },
+
+  /**
+   * Comprime una imagen en el navegador como Data URL (respaldo si Storage falla)
+   */
+  async compressImageToDataUrl(file: File, maxWidth = 800, quality = 0.82): Promise<string | null> {
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(typeof reader.result === 'string' ? reader.result : null);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          img.src = String(reader.result || '');
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      } catch {
+        resolve(null);
+      }
+    });
+  },
+
+  /**
+   * Sube la foto de tarjeta visual de un proveedor a Supabase Storage:
+   * Proveedores/[codigoProveedor]/tarjeta_[nombre]_[timestamp].[ext]
+   * Si Storage no está disponible, utiliza respaldo comprimido en Data URL.
+   */
+  async uploadProviderPhoto(
+    providerCode: string,
+    file: File
+  ): Promise<{ url: string; path?: string; name: string } | null> {
+    try {
+      const cleanCode = sanitizePathSegment(providerCode || 'PRV-SIN-CODIGO');
+      const ext = file.name.split('.').pop() || 'jpg';
+      const cleanBaseName = sanitizePathSegment(file.name.replace(/\.[^/.]+$/, '')) || 'foto';
+      const timestamp = Date.now();
+      const fileName = `tarjeta_${cleanBaseName}_${timestamp}.${ext.toLowerCase()}`;
+      const filePath = `Proveedores/${cleanCode}/${fileName}`;
+
+      const { data, error } = await supabase.storage
+        .from(BUCKET_NAME)
+        .upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: true,
+        });
+
+      if (!error && data) {
+        const { data: publicUrlData } = supabase.storage
+          .from(BUCKET_NAME)
+          .getPublicUrl(data.path);
+        return {
+          url: publicUrlData.publicUrl,
+          path: data.path,
+          name: file.name,
+        };
+      }
+
+      console.warn('No se pudo subir foto de proveedor a Storage, usando Data URL comprimida:', error?.message);
+      const dataUrl = await this.compressImageToDataUrl(file);
+      if (!dataUrl) return null;
+      return {
+        url: dataUrl,
+        name: file.name,
+      };
+    } catch (err) {
+      console.warn('Excepción en uploadProviderPhoto, usando respaldo Data URL:', err);
+      const dataUrl = await this.compressImageToDataUrl(file);
+      if (!dataUrl) return null;
+      return {
+        url: dataUrl,
+        name: file.name,
+      };
+    }
+  },
 };

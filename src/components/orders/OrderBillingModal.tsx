@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { X, DollarSign, CreditCard, Receipt, Percent, ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, SelectInput, TextInput } from '../ui/Form';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import { SaleOrder, CashShift, CashLine, Client, Employee, OperativeCashBox } from '../../types';
 
 interface OrderBillingModalProps {
@@ -65,9 +66,18 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
   const [notes, setNotes] = useState('');
   const [requester, setRequester] = useState('');
   const [pickedUpBy, setPickedUpBy] = useState('');
+  const [destination, setDestination] = useState('');
   const [error, setError] = useState('');
 
   const selectedClient = clients.find((c) => c.id === order.clientId);
+  const clientDestinations = useMemo(
+    () =>
+      selectedClient?.hasCurrentAccount
+        ? (selectedClient.destinations || []).map((d) => d.trim()).filter(Boolean)
+        : [],
+    [selectedClient]
+  );
+  const requiresDestination = paymentCondition === 'Cuenta Corriente' && clientDestinations.length > 0;
   const subtotal = order.totalAmount;
   const discountPercent = parseFloat(discountPercentStr) || 0;
   const discountAmount = (subtotal * discountPercent) / 100;
@@ -91,6 +101,10 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
     if (paymentCondition === 'Cuenta Corriente') {
       if (!selectedClient || !selectedClient.hasCurrentAccount) {
         setError(`El cliente "${order.clientName}" no posee habilitada la opción de Cuenta Corriente (R05).`);
+        return;
+      }
+      if (requiresDestination && !destination.trim()) {
+        setError(`Debe seleccionar un Destino obligatorio para cerrar la comanda en Cuenta Corriente (${order.clientName}).`);
         return;
       }
     }
@@ -117,6 +131,7 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
       notes: notes.trim() || undefined,
       requester: paymentCondition === 'Cuenta Corriente' ? requester.trim() || undefined : undefined,
       pickedUpBy: paymentCondition === 'Cuenta Corriente' ? pickedUpBy.trim() || undefined : undefined,
+      destination: paymentCondition === 'Cuenta Corriente' ? destination.trim() || undefined : undefined,
     };
 
     const res = onConfirmBilling(payload);
@@ -199,24 +214,46 @@ export const OrderBillingModal: React.FC<OrderBillingModalProps> = ({
           )}
 
           {paymentCondition === 'Cuenta Corriente' && (
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Solicitante">
-                <TextInput
-                  placeholder="Nombre de quien solicita..."
-                  value={requester}
-                  onChange={(e) => setRequester(e.target.value)}
-                  className="bg-white"
-                />
-              </FormField>
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField label="Solicitante">
+                  <TextInput
+                    placeholder="Nombre de quien solicita..."
+                    value={requester}
+                    onChange={(e) => setRequester(e.target.value)}
+                    className="bg-white"
+                  />
+                </FormField>
 
-              <FormField label="Quién retira">
-                <TextInput
-                  placeholder="Nombre de quien retira..."
-                  value={pickedUpBy}
-                  onChange={(e) => setPickedUpBy(e.target.value)}
-                  className="bg-white"
-                />
-              </FormField>
+                <FormField label="Quién retira">
+                  <TextInput
+                    placeholder="Nombre de quien retira..."
+                    value={pickedUpBy}
+                    onChange={(e) => setPickedUpBy(e.target.value)}
+                    className="bg-white"
+                  />
+                </FormField>
+              </div>
+
+              {clientDestinations.length > 0 && (
+                <FormField
+                  label="Destino"
+                  required
+                  hint="Campo obligatorio para este cliente en Cuenta Corriente"
+                >
+                  <SearchableSelect
+                    options={clientDestinations.map((d) => ({ value: d, label: d }))}
+                    value={destination}
+                    onChange={(val) => {
+                      setDestination(val);
+                      if (val) setError('');
+                    }}
+                    placeholder="Seleccionar destino..."
+                    searchPlaceholder="Buscar destino..."
+                    error={Boolean(error && requiresDestination && !destination.trim())}
+                  />
+                </FormField>
+              )}
             </div>
           )}
 

@@ -4,6 +4,7 @@ import { useCenters } from '../context/CenterContext';
 import { Item, Provider } from '../types';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { SelectInput } from './ui/Form';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { ConfigManagerModal } from './ui/ConfigManagerModal';
 import { ConfirmModal } from './ui/ConfirmModal';
 import {
@@ -21,7 +22,15 @@ import {
   Trash2,
   HelpCircle,
   MapPin,
+  Star,
 } from 'lucide-react';
+
+interface FormProviderEntry {
+  providerId: string;
+  isPrimarySupplier: boolean;
+  lastPurchasePrice?: number;
+  supplierProductCode?: string;
+}
 
 export const ItemMasterView: React.FC = () => {
   const { 
@@ -54,7 +63,8 @@ export const ItemMasterView: React.FC = () => {
   const [formMaxStock, setFormMaxStock] = useState('100');
   const [formPrice, setFormPrice] = useState('1500');
   const [formLocation, setFormLocation] = useState('Depósito Seco');
-  const [formProviderId, setFormProviderId] = useState(providers[0]?.id || '');
+  const [formProviders, setFormProviders] = useState<FormProviderEntry[]>([]);
+  const [isSavingItem, setIsSavingItem] = useState(false);
   
   const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | 'unit' | null>(null);
   const [successModalInfo, setSuccessModalInfo] = useState<{ title: string; message: string } | null>(null);
@@ -88,13 +98,73 @@ export const ItemMasterView: React.FC = () => {
       };
       const saved = await addOrUpdateProvider(newProv);
       if (saved) {
-        setFormProviderId(saved.id);
+        setFormProviders((prev) => {
+          if (prev.some((fp) => fp.providerId === saved.id)) return prev;
+          return [
+            ...prev,
+            {
+              providerId: saved.id,
+              isPrimarySupplier: prev.length === 0,
+            },
+          ];
+        });
       }
       setIsNewProviderModalOpen(false);
     } finally {
       setIsSavingProvider(false);
     }
   };
+
+  const handleAddProviderToForm = (providerId: string) => {
+    if (!providerId) return;
+    setFormProviders((prev) => {
+      if (prev.some((fp) => fp.providerId === providerId)) return prev;
+      return [
+        ...prev,
+        {
+          providerId,
+          isPrimarySupplier: prev.length === 0,
+        },
+      ];
+    });
+  };
+
+  const handleSetPrimaryProvider = (providerId: string) => {
+    setFormProviders((prev) =>
+      prev.map((fp) => ({
+        ...fp,
+        isPrimarySupplier: fp.providerId === providerId,
+      }))
+    );
+  };
+
+  const handleRemoveProviderFromForm = (providerId: string) => {
+    setFormProviders((prev) => {
+      const remaining = prev.filter((fp) => fp.providerId !== providerId);
+      if (remaining.length > 0 && !remaining.some((fp) => fp.isPrimarySupplier)) {
+        return remaining.map((fp, idx) => ({
+          ...fp,
+          isPrimarySupplier: idx === 0,
+        }));
+      }
+      return remaining;
+    });
+  };
+
+  const availableProviderOptions = providers
+    .filter((p) => p.active !== false && !formProviders.some((fp) => fp.providerId === p.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    .map((p) => ({
+      value: p.id,
+      label: p.name,
+      sublabel: [
+        p.commercialName && p.commercialName !== p.name ? p.commercialName : '',
+        p.rubro,
+        p.code,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }));
 
   const handleOpenNewItemModal = () => {
     setEditingItem(null);
@@ -109,7 +179,7 @@ export const ItemMasterView: React.FC = () => {
     setFormMaxStock('');
     setFormPrice('');
     setFormLocation('');
-    setFormProviderId(providers[0]?.id || '');
+    setFormProviders([]);
     setIsModalOpen(true);
   };
 
@@ -126,10 +196,26 @@ export const ItemMasterView: React.FC = () => {
     setFormMaxStock(item.maxStock.toString());
     setFormPrice(item.currentPrice.toString());
     setFormLocation(item.location);
-    // Find provider relation
-    const rel = providerItems.find(p => p.supplierProductCode === item.code);
-    setFormProviderId(rel?.providerId || providers[0]?.id || '');
-    
+
+    // Cargar todos los proveedores activos del insumo, ordenando el principal primero
+    const activeRels = providerItems
+      .filter((pi) => pi.itemId === item.id && pi.active)
+      .sort((a, b) => Number(Boolean(b.isPrimarySupplier)) - Number(Boolean(a.isPrimarySupplier)));
+
+    let primaryAssigned = false;
+    const normalizedFormProviders: FormProviderEntry[] = activeRels.map((rel, idx) => {
+      const isPrimary = !primaryAssigned && (Boolean(rel.isPrimarySupplier) || idx === 0);
+      if (isPrimary) primaryAssigned = true;
+      return {
+        providerId: rel.providerId,
+        isPrimarySupplier: isPrimary,
+        lastPurchasePrice: rel.lastPurchasePrice,
+        supplierProductCode: rel.supplierProductCode,
+      };
+    });
+
+    setFormProviders(normalizedFormProviders);
+
     setSelectedItemDetail(null); // close detail modal
     setIsModalOpen(true); // open edit form
   };
@@ -148,9 +234,9 @@ export const ItemMasterView: React.FC = () => {
     return true;
   });
 
-  const handleSaveItem = (e: React.FormEvent) => {
+  const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim()) return;
+    if (!formName.trim() || isSavingItem) return;
 
     const newItem: Item = {
       id: editingItem ? editingItem.id : 'item-' + Date.now(),
@@ -171,26 +257,36 @@ export const ItemMasterView: React.FC = () => {
       active: true,
     };
 
-    addOrUpdateItem(newItem, [
-      {
-        providerId: formProviderId,
-        supplierProductCode: newItem.code,
-        purchaseUnit: newItem.purchaseUnit,
-        packQuantity: newItem.packQuantity,
-        minStock: newItem.minStock,
-        maxStock: newItem.maxStock,
-        lastPurchasePrice: newItem.currentPrice,
-        isPrimarySupplier: true,
-      },
-    ]);
+    const priceChanged = !editingItem || editingItem.currentPrice !== newItem.currentPrice;
+    const providerRelationsPayload = formProviders.map((fp) => ({
+      providerId: fp.providerId,
+      supplierProductCode: fp.supplierProductCode || newItem.code,
+      purchaseUnit: newItem.purchaseUnit,
+      packQuantity: newItem.packQuantity,
+      minStock: newItem.minStock,
+      maxStock: newItem.maxStock,
+      lastPurchasePrice:
+        !priceChanged && fp.lastPurchasePrice !== undefined
+          ? fp.lastPurchasePrice
+          : newItem.currentPrice,
+      isPrimarySupplier: fp.isPrimarySupplier,
+      active: true,
+    }));
 
-    setIsModalOpen(false);
-    setSuccessModalInfo({
-      title: editingItem ? 'Insumo Modificado' : 'Insumo Registrado',
-      message: editingItem 
-        ? `El insumo "${newItem.name}" ha sido actualizado correctamente.`
-        : `El insumo "${newItem.name}" ha sido registrado correctamente.`,
-    });
+    setIsSavingItem(true);
+    try {
+      await addOrUpdateItem(newItem, providerRelationsPayload);
+
+      setIsModalOpen(false);
+      setSuccessModalInfo({
+        title: editingItem ? 'Insumo Modificado' : 'Insumo Registrado',
+        message: editingItem 
+          ? `El insumo "${newItem.name}" ha sido actualizado correctamente.`
+          : `El insumo "${newItem.name}" ha sido registrado correctamente.`,
+      });
+    } finally {
+      setIsSavingItem(false);
+    }
   };
 
   return (
@@ -386,22 +482,52 @@ export const ItemMasterView: React.FC = () => {
             <div className="pt-2 border-t border-slate-100">
               <h4 className="font-bold text-xs text-slate-700 mb-2">Proveedores Habilitados:</h4>
               <div className="space-y-1.5 text-xs">
-                {providerItems
-                  .filter((pi) => pi.itemId === selectedItemDetail.id && pi.active)
-                  .map((pi) => {
+                {(() => {
+                  const detailProviders = providerItems
+                    .filter((pi) => pi.itemId === selectedItemDetail.id && pi.active)
+                    .sort((a, b) => Number(Boolean(b.isPrimarySupplier)) - Number(Boolean(a.isPrimarySupplier)));
+
+                  if (detailProviders.length === 0) {
+                    return (
+                      <p className="text-slate-400 italic">
+                        No hay proveedores habilitados para este insumo.
+                      </p>
+                    );
+                  }
+
+                  return detailProviders.map((pi) => {
                     const p = providers.find((prov) => prov.id === pi.providerId);
                     return (
                       <div
                         key={pi.id}
-                        className="p-2.5 bg-slate-50 rounded-xl flex items-center justify-between border border-slate-200"
+                        className={`p-2.5 rounded-xl flex items-center justify-between gap-2 border ${
+                          pi.isPrimarySupplier
+                            ? 'bg-amber-50/70 border-amber-300'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
                       >
-                        <span className="font-bold text-slate-900">{p?.name || 'Proveedor'}</span>
-                        <span className="font-extrabold text-orange-600">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-bold text-slate-900 truncate">
+                            {p?.name || 'Proveedor'}
+                          </span>
+                          {pi.isPrimarySupplier ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold shrink-0">
+                              <Star className="w-2.5 h-2.5 fill-current" />
+                              Principal
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold shrink-0">
+                              Secundario
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-extrabold text-orange-600 shrink-0">
                           $ {pi.lastPurchasePrice.toLocaleString('es-AR')}
                         </span>
                       </div>
                     );
-                  })}
+                  });
+                })()}
               </div>
             </div>
 
@@ -606,9 +732,9 @@ export const ItemMasterView: React.FC = () => {
                 />
               </div>
 
-              <div className="col-span-2">
-                <div className="flex items-center gap-2 mb-1">
-                  <label className="font-bold text-slate-700">Proveedor Principal:</label>
+              <div className="col-span-2 space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-slate-700">Proveedores del Insumo:</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -620,20 +746,94 @@ export const ItemMasterView: React.FC = () => {
                       setNewProvCuit('');
                       setIsNewProviderModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 hover:border-orange-300 rounded-lg text-[11px] font-bold transition shadow-2xs"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 hover:border-orange-300 rounded-lg text-[11px] font-bold transition shadow-2xs cursor-pointer"
                     title="Crear nuevo proveedor"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Nuevo Proveedor</span>
                   </button>
                 </div>
-                <SelectInput
-                  options={providers.map((p) => ({ value: p.id, label: p.name }))}
-                  value={formProviderId}
-                  onChange={(e) => setFormProviderId(e.target.value)}
-                  placeholder="Seleccionar Proveedor..."
+
+                <SearchableSelect
+                  options={availableProviderOptions}
+                  value=""
+                  onChange={(val) => {
+                    if (val) handleAddProviderToForm(val);
+                  }}
+                  placeholder={
+                    availableProviderOptions.length > 0
+                      ? 'Buscar y agregar proveedor existente...'
+                      : 'Todos los proveedores activos ya están agregados'
+                  }
+                  searchPlaceholder="Buscar proveedor por nombre, rubro o código..."
+                  disabled={availableProviderOptions.length === 0}
                   className="w-full"
                 />
+
+                {formProviders.length === 0 ? (
+                  <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-[11px] text-slate-500 text-center">
+                    Sin proveedores asignados. Buscá uno arriba o creá uno nuevo para asociarlo a este insumo.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {formProviders.map((entry) => {
+                      const prov = providers.find((p) => p.id === entry.providerId);
+                      return (
+                        <div
+                          key={entry.providerId}
+                          className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
+                            entry.isPrimarySupplier
+                              ? 'bg-amber-50/80 border-amber-300'
+                              : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-bold text-slate-900 block truncate">
+                              {prov?.name || 'Proveedor'}
+                            </span>
+                            {(prov?.rubro || prov?.code) && (
+                              <span className="text-[10px] text-slate-500 block truncate">
+                                {[prov?.rubro, prov?.code].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {entry.isPrimarySupplier ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 text-white text-[11px] font-extrabold shadow-2xs">
+                                <Star className="w-3 h-3 fill-current" />
+                                <span>Principal</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPrimaryProvider(entry.providerId)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-300 hover:border-amber-300 text-[11px] font-bold transition cursor-pointer"
+                                title="Marcar como proveedor principal"
+                              >
+                                <Star className="w-3 h-3" />
+                                <span>Hacer Principal</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProviderFromForm(entry.providerId)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              title="Quitar proveedor del insumo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="text-[10px] text-slate-500">
+                  Podés agregar varios proveedores habilitados y definir cuál es el principal (solo uno puede ser Principal).
+                </p>
               </div>
             </div>
 
@@ -647,9 +847,14 @@ export const ItemMasterView: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-orange-600 text-white font-extrabold text-xs rounded-xl hover:bg-orange-700"
+                disabled={isSavingItem}
+                className="px-5 py-2 bg-orange-600 text-white font-extrabold text-xs rounded-xl hover:bg-orange-700 disabled:opacity-50"
               >
-                {editingItem ? 'Guardar Cambios' : 'Guardar Insumo'}
+                {isSavingItem
+                  ? 'Guardando...'
+                  : editingItem
+                  ? 'Guardar Cambios'
+                  : 'Guardar Insumo'}
               </button>
             </div>
           </form>

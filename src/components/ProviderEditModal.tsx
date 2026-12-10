@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Provider, DayOfWeek } from '../types';
 import { SelectWithInlineAdd } from './ui/Form';
-import { X, Building2, Save, Calendar, CreditCard } from 'lucide-react';
+import { storageService } from '../services/storageService';
+import { X, Building2, Save, Calendar, CreditCard, Camera, Upload, Trash2 } from 'lucide-react';
 
 interface ProviderEditModalProps {
   providerToEdit?: Provider | null;
@@ -34,6 +35,26 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
   const [deliveryDays, setDeliveryDays] = useState<DayOfWeek[]>(
     providerToEdit?.deliveryDays || ['Martes', 'Viernes']
   );
+  const [logoUrl, setLogoUrl] = useState<string>(providerToEdit?.logoUrl || '');
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    setIsUploadingLogo(true);
+    try {
+      const uploaded = await storageService.uploadProviderPhoto(
+        providerToEdit?.code || name || 'PRV',
+        file
+      );
+      if (uploaded?.url) {
+        setLogoUrl(uploaded.url);
+      }
+    } finally {
+      setIsUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,9 +66,7 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
       name,
       commercialName: commercialName || name,
       rubro,
-      logoUrl:
-        providerToEdit?.logoUrl ||
-        'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=120&auto=format&fit=crop&q=80',
+      logoUrl: logoUrl.trim() || undefined,
       contactName: contactName || 'Representante Ventas',
       phone: phone || '+54 11 4000-0000',
       whatsapp: whatsapp || '5491140000000',
@@ -168,6 +187,50 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
               placeholder="13:00"
               className="w-full p-2 bg-slate-50 border border-slate-300 rounded-xl"
             />
+          </div>
+        </div>
+
+        {/* Foto Visual para Tarjeta */}
+        <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+          <label className="font-bold text-slate-800 flex items-center gap-1.5">
+            <Camera className="w-4 h-4 text-indigo-600" />
+            <span>Foto Visual de Tarjeta (Tablero Semanal):</span>
+          </label>
+          <div className="flex items-center gap-3">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={name || 'Proveedor'}
+                className="w-20 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="w-20 h-14 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                <Camera className="w-5 h-5" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs cursor-pointer transition">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isUploadingLogo ? 'Subiendo...' : logoUrl ? 'Cambiar Foto' : 'Subir Foto'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={isUploadingLogo}
+                  onChange={handleUploadLogo}
+                  className="hidden"
+                />
+              </label>
+              {logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setLogoUrl('')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs cursor-pointer transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Quitar</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

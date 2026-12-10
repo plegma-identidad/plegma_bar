@@ -21,10 +21,12 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  Edit2,
 } from 'lucide-react';
 
 interface OrderInboxProps {
   onViewOrderDocument: (orderId: string) => void;
+  onEditOrder?: (provider: Provider, order: Order) => void;
   onReceiveGoods: (provider: Provider, order: Order) => void;
   onRecordPayment: (order: Order) => void;
   onNewOrder?: (provider: Provider) => void;
@@ -32,6 +34,7 @@ interface OrderInboxProps {
 
 export const OrderInbox: React.FC<OrderInboxProps> = ({
   onViewOrderDocument,
+  onEditOrder,
   onReceiveGoods,
   onRecordPayment,
   onNewOrder,
@@ -435,6 +438,21 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+
+                          {/* Edit Confirmed Order */}
+                          {onEditOrder &&
+                            prov &&
+                            (ord.status === 'Pendiente de entrega' || ord.status === 'Pedido confirmado') && (
+                              <button
+                                type="button"
+                                onClick={() => onEditOrder(prov, ord)}
+                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                                title="Modificar pedido confirmado"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                                <span>Modificar</span>
+                              </button>
+                            )}
 
                           {/* Receive Goods */}
                           {(ord.status === 'Pendiente de entrega' || ord.status === 'Pedido confirmado') && (

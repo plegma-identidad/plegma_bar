@@ -239,6 +239,7 @@ export interface CurrentAccountMovement {
   ticketNumber?: string;
   requester?: string;
   pickedUpBy?: string;
+  destination?: string;
   lineState: LineState;
 }
 
@@ -265,6 +266,7 @@ export interface Client {
   categoryId?: string;
   allCenters?: boolean;
   assignedCenterIds?: string[];
+  destinations?: string[]; // Destinos configurables para clientes con Cuenta Corriente
 }
 
 export type ModuleActionLevel = 'none' | 'view' | 'create' | 'edit' | 'full';
@@ -1075,6 +1077,7 @@ export interface OrderBillingInfo {
   notes?: string;
   requester?: string;            // Solicitante (Cuenta Corriente)
   pickedUpBy?: string;           // Quién retira (Cuenta Corriente)
+  destination?: string;          // Destino (Cuenta Corriente)
   billedAt: string;
   ticketNumber: string;          // ej: TKT-00101
 }

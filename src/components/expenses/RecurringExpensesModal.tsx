@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { RecurringExpense, Provider, OperativeCashBox, RecurringFrequency } from '../../types';
 import { expensesService } from '../../services/expensesService';
 import { useCenters } from '../../context/CenterContext';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import {
   X,
   Plus,
@@ -280,22 +281,27 @@ export const RecurringExpensesModal: React.FC<RecurringExpensesModalProps> = ({
                   <label className="block text-slate-700 font-extrabold mb-1.5 uppercase tracking-wider text-[11px]">
                     Proveedor del Maestro *
                   </label>
-                  <div className="relative">
-                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <select
-                      required
-                      value={providerId}
-                      onChange={(e) => setProviderId(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
-                    >
-                      <option value="">-- Seleccionar Proveedor --</option>
-                      {activeProviders.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} {p.commercialName ? `(${p.commercialName})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    options={activeProviders
+                      .slice()
+                      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                      .map((p) => ({
+                        value: p.id,
+                        label: p.name,
+                        sublabel: [
+                          p.commercialName && p.commercialName !== p.name ? p.commercialName : '',
+                          p.rubro || 'General',
+                          p.code || '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                      }))}
+                    value={providerId}
+                    onChange={setProviderId}
+                    placeholder="-- Seleccionar Proveedor --"
+                    searchPlaceholder="Buscar proveedor por nombre, rubro o código..."
+                    className="bg-slate-50"
+                  />
                 </div>
               </div>
 

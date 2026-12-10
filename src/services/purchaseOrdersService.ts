@@ -183,22 +183,39 @@ export const purchaseOrdersService = {
   },
 
   /**
-   * Actualiza un pedido existente
+   * Actualiza un pedido existente (y opcionalmente sincroniza sus ítems en purchase_order_items)
    */
-  async update(order: Order): Promise<void> {
+  async update(order: Order, syncItems: boolean = false): Promise<void> {
     // 1. Guardar en local primero
     const local = this.getAllLocal();
-    const updated = local.map((o) => (o.id === order.id ? order : o));
+    const existsLocally = local.some((o) => o.id === order.id);
+    const updated = existsLocally
+      ? local.map((o) => (o.id === order.id ? order : o))
+      : [order, ...local];
     this.saveAllLocal(updated);
 
     // 2. Intentar actualizar en Supabase
     try {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.id);
-      if (!isUUID) return;
+      let targetOrderId: string | null = isUUID ? order.id : null;
+
+      if (!targetOrderId && order.orderNumber) {
+        const { data: found } = await supabase
+          .from('purchase_orders')
+          .select('id')
+          .eq('order_number', order.orderNumber)
+          .maybeSingle();
+        if (found?.id) targetOrderId = found.id;
+      }
+
+      if (!targetOrderId) return;
 
       await supabase
         .from('purchase_orders')
         .update({
+          expected_delivery_date: order.expectedDeliveryDate,
+          general_notes: order.generalNotes || '',
+          estimated_total: order.estimatedTotal,
           status: order.status,
           final_received_total: order.finalReceivedTotal,
           reception_date: order.receptionDate,
@@ -209,7 +226,33 @@ export const purchaseOrdersService = {
           remaining_debt: order.remainingDebt,
           payment_method: order.paymentMethod,
         })
-        .eq('id', order.id);
+        .eq('id', targetOrderId);
+
+      if (syncItems && Array.isArray(order.items)) {
+        await supabase
+          .from('purchase_order_items')
+          .delete()
+          .eq('order_id', targetOrderId);
+
+        if (order.items.length > 0) {
+          const itemsPayload = order.items.map((it) => {
+            const isItemUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(it.itemId);
+            return {
+              order_id: targetOrderId,
+              item_id: isItemUUID ? it.itemId : null,
+              item_name: it.itemName,
+              unit: it.unit,
+              suggested_qty: it.suggestedQty,
+              final_qty: it.finalQty,
+              received_qty: it.receivedQty ?? null,
+              reference_price: it.referencePrice,
+              item_notes: it.itemNotes || '',
+            };
+          });
+
+          await supabase.from('purchase_order_items').insert(itemsPayload);
+        }
+      }
     } catch (e) {
       console.warn('Excepción actualizando purchase_order en Supabase:', e);
     }

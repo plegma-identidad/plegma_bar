@@ -5,6 +5,8 @@ import { Client, AppUser, Category, Warehouse, UserRole, UserProfile, GranularRo
 import { DEFAULT_RUBROS } from '../data/initialData';
 import { Button } from './ui/Button';
 import { FormField, TextInput, SelectInput, SelectWithInlineAdd } from './ui/Form';
+import { SearchableSelect } from './ui/SearchableSelect';
+import { ConfigManagerModal } from './ui/ConfigManagerModal';
 import { StandardDataTable, Column } from './ui/DataTable';
 import { CashBoxesConfigModal } from './cash/CashBoxesConfigModal';
 import { SecurityManagementView } from './security/SecurityManagementView';
@@ -44,6 +46,8 @@ import {
   Paperclip,
   MessageSquare,
   Kanban,
+  MapPin,
+  Settings,
 } from 'lucide-react';
 
 interface MaestrosViewProps {
@@ -75,11 +79,16 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
     updateBranding,
     itemCategories,
     setItemCategories,
+    clientDestinations,
+    setClientDestinations,
     clients,
     addOrUpdateClient,
     deleteClient,
     hasPermission,
   } = useApp();
+
+  const [isDestinationsConfigOpen, setIsDestinationsConfigOpen] = useState(false);
+  const [newDestinationInput, setNewDestinationInput] = useState('');
 
   const [currentAccountMovements, setCurrentAccountMovements] = useState<CurrentAccountMovement[]>([
     {
@@ -341,6 +350,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
           email: client.email || '',
           allCenters: client.allCenters ?? true,
           assignedCenterIds: client.assignedCenterIds || [],
+          destinations: client.hasCurrentAccount ? (client.destinations || []) : [],
         },
       });
     } else {
@@ -368,9 +378,49 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
           email: '',
           allCenters: true,
           assignedCenterIds: defaultCenterIds,
+          destinations: [],
         },
       });
     }
+    setNewDestinationInput('');
+  };
+
+  const handleAddClientDestination = (destName: string) => {
+    const clean = destName.trim();
+    if (!clean || !formModal || formModal.entity !== 'cliente') return;
+    const currentDests: string[] = Array.isArray(formModal.data.destinations)
+      ? formModal.data.destinations
+      : [];
+    if (!currentDests.some((d) => d.toLowerCase() === clean.toLowerCase())) {
+      setFormModal({
+        ...formModal,
+        data: {
+          ...formModal.data,
+          destinations: [...currentDests, clean],
+        },
+      });
+    }
+    // Registrar también en el catálogo configurable si aún no existe
+    if (!clientDestinations.some((opt) => opt.name.toLowerCase() === clean.toLowerCase())) {
+      setClientDestinations((prev) => [
+        ...prev,
+        { id: `dest-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, name: clean, active: true },
+      ]);
+    }
+  };
+
+  const handleRemoveClientDestination = (destName: string) => {
+    if (!formModal || formModal.entity !== 'cliente') return;
+    const currentDests: string[] = Array.isArray(formModal.data.destinations)
+      ? formModal.data.destinations
+      : [];
+    setFormModal({
+      ...formModal,
+      data: {
+        ...formModal.data,
+        destinations: currentDests.filter((d) => d !== destName),
+      },
+    });
   };
 
   const handleSaveClient = (clientData: any, isNew: boolean) => {
@@ -403,6 +453,15 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       email: clientData.email || '',
       allCenters: clientData.allCenters ?? true,
       assignedCenterIds: clientData.allCenters ? [] : (clientData.assignedCenterIds || []),
+      destinations: finalHasCC
+        ? Array.from(
+            new Set(
+              ((clientData.destinations as string[]) || [])
+                .map((d) => (d || '').trim())
+                .filter(Boolean)
+            )
+          )
+        : [],
     };
 
     setConfirmDialog({
@@ -2990,6 +3049,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                               ...formModal.data,
                               hasCurrentAccount: val,
                               differentiatedBilling: val ? formModal.data.differentiatedBilling : false,
+                              destinations: val ? (formModal.data.destinations || []) : [],
                             },
                           });
                         }}
@@ -3058,6 +3118,124 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                       />
                     </label>
                   </div>
+
+                  {/* Destinos configurables (solo si Cuenta Corriente está habilitada) */}
+                  {formModal.data.hasCurrentAccount && (
+                    <div className="p-3.5 rounded-xl bg-white border border-indigo-200 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <MapPin className="w-4 h-4 text-indigo-600" />
+                          <span className="font-bold text-slate-900">Destino (Cuenta Corriente)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsDestinationsConfigOpen(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                          title="Configurar catálogo de destinos"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                          <span>Configurar destinos</span>
+                        </button>
+                      </div>
+
+                      {(() => {
+                        const assignedDests: string[] = Array.isArray(formModal.data.destinations)
+                          ? formModal.data.destinations
+                          : [];
+                        const availableDestOptions = clientDestinations
+                          .filter(
+                            (opt) =>
+                              opt.active &&
+                              !assignedDests.some((d) => d.toLowerCase() === opt.name.toLowerCase())
+                          )
+                          .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                          .map((opt) => ({
+                            value: opt.name,
+                            label: opt.name,
+                          }));
+
+                        return (
+                          <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <SearchableSelect
+                                options={availableDestOptions}
+                                value=""
+                                onChange={(val) => {
+                                  if (val) handleAddClientDestination(val);
+                                }}
+                                placeholder={
+                                  availableDestOptions.length > 0
+                                    ? 'Seleccionar destino...'
+                                    : 'Sin destinos nuevos en catálogo'
+                                }
+                                searchPlaceholder="Buscar destino..."
+                                disabled={availableDestOptions.length === 0}
+                              />
+
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={newDestinationInput}
+                                  onChange={(e) => setNewDestinationInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      if (newDestinationInput.trim()) {
+                                        handleAddClientDestination(newDestinationInput);
+                                        setNewDestinationInput('');
+                                      }
+                                    }
+                                  }}
+                                  placeholder="Nuevo destino (ej. Polo Industrial, Puesto 3...)"
+                                  className="flex-1 min-w-0 h-10 px-3 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!newDestinationInput.trim()}
+                                  onClick={() => {
+                                    if (newDestinationInput.trim()) {
+                                      handleAddClientDestination(newDestinationInput);
+                                      setNewDestinationInput('');
+                                    }
+                                  }}
+                                  className="px-3 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1 shrink-0 transition cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Agregar</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {assignedDests.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {assignedDests.map((dest) => (
+                                  <span
+                                    key={dest}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold"
+                                  >
+                                    <MapPin className="w-3 h-3 text-indigo-500" />
+                                    <span>{dest}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveClientDestination(dest)}
+                                      className="p-0.5 rounded-full hover:bg-indigo-200/70 text-indigo-500 hover:text-indigo-900 transition cursor-pointer"
+                                      title="Quitar destino"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-slate-400 italic">
+                                Sin destinos cargados. Si agregás uno o más destinos, serán obligatorios al cerrar comandas en Cuenta Corriente.
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
 
                   {/* Concesiones habilitadas para el cliente */}
                   <div className="pt-2">
@@ -3848,6 +4026,24 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
               </div>
             </div>
 
+            {viewingCurrentAccountClient.destinations && viewingCurrentAccountClient.destinations.length > 0 && (
+              <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-1.5">
+                <span className="text-[10px] uppercase font-extrabold text-indigo-800 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-indigo-600" /> Destinos Configurados (Obligatorios en Cta. Cte.)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {viewingCurrentAccountClient.destinations.map((dest) => (
+                    <span
+                      key={dest}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 text-[11px] font-bold"
+                    >
+                      {dest}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Tabla Historial de Movimientos 3.2 (Solo Visualización) */}
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
@@ -4131,6 +4327,15 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {/* MODAL CONFIGURADOR DE DESTINOS DE CLIENTES */}
+      {isDestinationsConfigOpen && (
+        <ConfigManagerModal
+          title="Destinos de Cuenta Corriente"
+          options={clientDestinations}
+          onClose={() => setIsDestinationsConfigOpen(false)}
+          onUpdate={(newOptions) => setClientDestinations(newOptions)}
+        />
       )}
     </div>
   );

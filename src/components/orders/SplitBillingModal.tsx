@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { X, DollarSign, CreditCard, Layers, CheckCircle2, AlertCircle, Plus, Trash2, Split } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, SelectInput, TextInput } from '../ui/Form';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import { SaleOrder, SaleOrderItem, SplitPaymentLine, Client, OperativeCashBox } from '../../types';
 
 interface SplitBillingModalProps {
@@ -18,6 +19,7 @@ interface SplitBillingModalProps {
     notes?: string;
     requester?: string;
     pickedUpBy?: string;
+    destination?: string;
   }) => void;
 }
 
@@ -101,9 +103,22 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
   const [notes, setNotes] = useState('');
   const [requester, setRequester] = useState('');
   const [pickedUpBy, setPickedUpBy] = useState('');
+  const [destination, setDestination] = useState('');
   const [error, setError] = useState('');
 
   const isCurrentAccountPayment = paymentCondition === 'Cuenta Corriente';
+  const selectedClient = useMemo(
+    () => clients.find((c) => c.id === order.clientId),
+    [clients, order.clientId]
+  );
+  const clientDestinations = useMemo(
+    () =>
+      selectedClient?.hasCurrentAccount
+        ? (selectedClient.destinations || []).map((d) => d.trim()).filter(Boolean)
+        : [],
+    [selectedClient]
+  );
+  const requiresDestination = isCurrentAccountPayment && clientDestinations.length > 0;
 
   // Calculate totals based on mode
   const calculatedTotal = useMemo(() => {
@@ -190,6 +205,11 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
       return;
     }
 
+    if (requiresDestination && !destination.trim()) {
+      setError(`Debe seleccionar un Destino obligatorio para cerrar la comanda en Cuenta Corriente (${order.clientName}).`);
+      return;
+    }
+
     const selectedBox = activeCashBoxes.find((b) => b.id === primaryMethodId);
     const primaryMethodName =
       paymentCondition === 'Cuenta Corriente'
@@ -205,6 +225,7 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
       notes,
       requester: isCurrentAccountPayment ? requester.trim() || undefined : undefined,
       pickedUpBy: isCurrentAccountPayment ? pickedUpBy.trim() || undefined : undefined,
+      destination: isCurrentAccountPayment ? destination.trim() || undefined : undefined,
     });
   };
 
@@ -342,6 +363,28 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
                   />
                 </FormField>
               </div>
+
+              {clientDestinations.length > 0 && (
+                <div className="pt-1">
+                  <FormField
+                    label="Destino"
+                    required
+                    hint="Campo obligatorio para este cliente en Cuenta Corriente"
+                  >
+                    <SearchableSelect
+                      options={clientDestinations.map((d) => ({ value: d, label: d }))}
+                      value={destination}
+                      onChange={(val) => {
+                        setDestination(val);
+                        if (val) setError('');
+                      }}
+                      placeholder="Seleccionar destino..."
+                      searchPlaceholder="Buscar destino..."
+                      error={Boolean(error && requiresDestination && !destination.trim())}
+                    />
+                  </FormField>
+                </div>
+              )}
             </div>
           )}
 
