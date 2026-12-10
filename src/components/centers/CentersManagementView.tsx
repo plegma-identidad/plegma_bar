@@ -588,8 +588,8 @@ export const CentersManagementView: React.FC = () => {
       {/* Modal Crear / Editar Concesión */}
       {centerModal.isOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <h3 className="font-extrabold text-slate-900 text-base">
                 {centerModal.id ? 'Editar Concesión' : 'Nueva Concesión / Centro'}
               </h3>
@@ -602,7 +602,7 @@ export const CentersManagementView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveCenter} className="p-6 space-y-4">
+            <form onSubmit={handleSaveCenter} className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">

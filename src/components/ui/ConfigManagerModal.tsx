@@ -45,7 +45,7 @@ export const ConfigManagerModal: React.FC<ConfigManagerModalProps> = ({ title, o
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md border border-slate-200">
+      <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
           <h3 className="font-extrabold text-base text-slate-900">Gestionar {title}</h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">

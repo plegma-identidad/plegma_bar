@@ -565,7 +565,7 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
       {/* QUICK PAYMENT MODAL */}
       {payingOrder && (
         <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md space-y-4 border border-slate-200">
+          <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto space-y-4 border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
                 <DollarSign className="w-5 h-5 text-emerald-600" />
@@ -643,7 +643,7 @@ export const OrderInbox: React.FC<OrderInboxProps> = ({
       {/* MODAL: SELECCIONAR PROVEEDOR PARA NUEVO PEDIDO */}
       {isSelectProviderOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-5">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-200 space-y-5">
             <div className="flex items-center justify-between border-b pb-3 border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center font-bold">

@@ -433,7 +433,7 @@ export const ItemMasterView: React.FC = () => {
       {/* ITEM DETAIL MODAL */}
       {selectedItemDetail && (
         <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-xl space-y-4 border border-slate-200">
+          <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto space-y-4 border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] font-mono text-slate-400 font-bold">
@@ -866,7 +866,7 @@ export const ItemMasterView: React.FC = () => {
         <div className="fixed inset-0 z-60 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveDetailedProvider}
-            className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md space-y-4 border border-slate-200 animate-fadeIn"
+            className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto space-y-4 border border-slate-200 animate-fadeIn"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">

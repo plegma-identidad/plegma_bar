@@ -114,8 +114,8 @@ export const ClockCorrectionModal: React.FC<ClockCorrectionModalProps> = ({ reco
   return (
     <>
       {confirmConfig.step !== 'success' && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl flex flex-col overflow-hidden border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden border border-slate-200">
             {/* Header */}
           <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800 shrink-0">
             <div className="flex items-center gap-3">
@@ -140,7 +140,7 @@ export const ClockCorrectionModal: React.FC<ClockCorrectionModalProps> = ({ reco
           </div>
 
           {/* Body Form */}
-          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs">
+          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto">
             {/* Employee Readonly Card */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between">
               <div>

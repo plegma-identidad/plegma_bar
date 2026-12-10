@@ -44,8 +44,12 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
   const [consolidatedItems, setConsolidatedItems] = useState<ConsolidatedProductionItem[]>([]);
   const [lastSelectedBatchCount, setLastSelectedBatchCount] = useState<number>(0);
 
-  // Pantalla completa
+  // Pantalla completa pura (sin navbar ni márgenes) + resolución dinámica del monitor
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Carga de lotes activos de cocina
@@ -66,34 +70,80 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
     }
   };
 
-  // Montaje: Carga inicial, suscripción a Supabase Realtime y polling de respaldo (15s)
+  // Montaje: Carga inicial + suscripción 100% orientada a eventos (sin polling en segundo plano)
   useEffect(() => {
     loadBatches();
 
-    // Suscripción Realtime a Supabase
     const unsubscribe = kitchenService.subscribeToChanges(() => {
       loadBatches(true);
     });
 
-    // Polling de respaldo cada 15 segundos
-    const interval = setInterval(() => {
-      loadBatches(true);
-    }, 15000);
-
     return () => {
       unsubscribe();
-      clearInterval(interval);
     };
   }, [activeCenterId]);
 
-  // Manejador de Pantalla Completa
+  // Escuchar resolución de pantalla para autoajustar la grilla y densidad
+  useEffect(() => {
+    const handleResize = () => {
+      setViewportSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Sincronizar salida de pantalla completa con tecla ESC o salida nativa del navegador
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+      setViewportSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullscreen) {
+        setIsFullscreen(false);
+      }
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFullscreen]);
+
+  // Manejadores de Pantalla Completa Pura (oculta navbar y márgenes de la app)
+  const enterFullscreen = () => {
+    setIsFullscreen(true);
+    const targetEl = containerRef.current;
+    if (targetEl && !document.fullscreenElement && targetEl.requestFullscreen) {
+      targetEl.requestFullscreen().catch(() => {
+        // Si el navegador restringe Fullscreen API, el overlay fixed inset-0 cubre el 100% igualmente
+      });
+    }
+  };
+
+  const exitFullscreen = () => {
+    setIsFullscreen(false);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch((err) => console.error(err));
-      setIsFullscreen(true);
+    if (isFullscreen) {
+      exitFullscreen();
     } else {
-      document.exitFullscreen().catch((err) => console.error(err));
-      setIsFullscreen(false);
+      enterFullscreen();
     }
   };
 
@@ -238,42 +288,100 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
   const pendingCount = batches.filter((b) => b.status === 'Pendiente').length;
   const inPrepCount = batches.filter((b) => b.status === 'En preparación').length;
 
+  // Autoajuste inteligente de columnas y densidad según resolución y cantidad de información
+  const adaptiveLayout = useMemo(() => {
+    const count = filteredBatches.length;
+    const width = viewportSize.width;
+    const height = viewportSize.height;
+    const maxItems = filteredBatches.reduce((max, b) => Math.max(max, b.items.length), 0);
+
+    // Calcular columnas óptimas según resolución disponible
+    const effectiveWidth = isFullscreen ? width : Math.min(width, 1280);
+    let maxColsByWidth = 1;
+    if (effectiveWidth >= 2100) maxColsByWidth = 6;
+    else if (effectiveWidth >= 1700) maxColsByWidth = 5;
+    else if (effectiveWidth >= 1320) maxColsByWidth = 4;
+    else if (effectiveWidth >= 960) maxColsByWidth = 3;
+    else if (effectiveWidth >= 640) maxColsByWidth = 2;
+
+    const cols = count === 0 ? 1 : Math.min(count, maxColsByWidth);
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const isCompact =
+      rows >= 2 ||
+      cols >= 4 ||
+      height < 780 ||
+      maxItems >= 5;
+
+    const maxItemsHeightClass = isFullscreen
+      ? rows >= 2
+        ? 'max-h-[28vh]'
+        : 'max-h-[58vh]'
+      : isCompact
+      ? 'max-h-[300px]'
+      : 'max-h-[440px]';
+
+    const gridGapClass = isCompact ? 'gap-3.5' : 'gap-5';
+
+    return {
+      cols,
+      isCompact,
+      maxItemsHeightClass,
+      gridGapClass,
+      singleHero: count === 1 && effectiveWidth >= 768,
+    };
+  }, [filteredBatches, viewportSize, isFullscreen]);
+
   return (
     <div
       ref={containerRef}
-      className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none"
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[100] w-screen h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none overflow-hidden'
+          : 'min-h-[calc(100vh-140px)] bg-slate-950 text-slate-100 flex flex-col font-sans select-none rounded-2xl overflow-hidden shadow-xl'
+      }
     >
       {/* 1. BARRA SUPERIOR PRINCIPAL (KDS HEADER) */}
-      <header className="bg-slate-900 border-b-2 border-slate-800 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xl relative z-10">
-        {/* Identidad del Módulo y Botón Volver a POS */}
+      <header
+        className={`bg-slate-900 border-b-2 border-slate-800 ${
+          isFullscreen ? 'px-4 sm:px-6 py-2.5' : 'px-4 sm:px-6 py-3.5'
+        } flex flex-wrap items-center justify-between gap-3 shadow-xl relative z-10 shrink-0`}
+      >
+        {/* Identidad del Módulo y Botón Volver */}
         <div className="flex items-center gap-3">
-          {onNavigateToPos && (
+          {isFullscreen ? (
             <button
               type="button"
-              onClick={onNavigateToPos}
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0"
-              title="Volver a la toma de Comandas POS"
+              onClick={exitFullscreen}
+              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black transition cursor-pointer flex items-center gap-1.5 text-xs shadow-md shrink-0"
+              title="Salir de pantalla completa y volver"
             >
-              <ArrowLeft className="w-4 h-4 text-amber-400" />
-              <span>Comandas POS</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Volver</span>
             </button>
+          ) : (
+            onNavigateToPos && (
+              <button
+                type="button"
+                onClick={onNavigateToPos}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0"
+                title="Volver a la toma de Comandas POS"
+              >
+                <ArrowLeft className="w-4 h-4 text-amber-400" />
+                <span>Comandas POS</span>
+              </button>
+            )
           )}
 
-          <div className="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shadow-lg shrink-0">
-            <Flame className="w-6 h-6 fill-current" />
+          <div className={`${isFullscreen ? 'w-9 h-9 rounded-xl' : 'w-11 h-11 rounded-2xl'} bg-amber-500 text-slate-950 flex items-center justify-center font-black shadow-lg shrink-0`}>
+            <Flame className={isFullscreen ? 'w-5 h-5 fill-current' : 'w-6 h-6 fill-current'} />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
                 PLEGMA Resto Bar
               </span>
-              <span className="text-slate-600">•</span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                En Vivo (Realtime)
-              </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+            <h1 className={`${isFullscreen ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'} font-black text-white tracking-tight flex items-center gap-2`}>
               <span>Monitor de Cocina (KDS)</span>
             </h1>
           </div>
@@ -386,7 +494,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
       )}
 
       {/* 3. BARRA DE FILTROS RÁPIDOS POR CANAL Y BUSCADOR */}
-      <div className="bg-slate-900/60 border-b border-slate-800/80 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className={`bg-slate-900/60 border-b border-slate-800/80 ${isFullscreen ? 'px-4 sm:px-6 py-2' : 'px-4 sm:px-6 py-2.5'} flex flex-wrap items-center justify-between gap-3 text-xs shrink-0`}>
         {/* Filtros de Canal de Venta */}
         <div className="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-2xl border border-slate-800">
           <button
@@ -455,7 +563,11 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
       </div>
 
       {/* 4. ÁREA PRINCIPAL DE TARJETAS KDS EN ESTRICTO ORDEN CRONOLÓGICO */}
-      <main className="p-4 sm:p-6 flex-1 overflow-y-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-slate-950 [&::-webkit-scrollbar-thumb]:bg-slate-800 [&::-webkit-scrollbar-thumb]:rounded-full">
+      <main
+        className={`${
+          isFullscreen ? 'p-3 sm:p-5' : 'p-4 sm:p-6'
+        } flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain`}
+      >
         {isLoading && batches.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-500">
             <RefreshCw className="w-10 h-10 animate-spin text-amber-500 mb-3" />
@@ -470,7 +582,14 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(350px,1fr))] gap-6 items-start pb-12">
+          <div
+            style={{
+              gridTemplateColumns: `repeat(${adaptiveLayout.cols}, minmax(0, 1fr))`,
+            }}
+            className={`grid ${adaptiveLayout.gridGapClass} items-stretch pb-6 ${
+              adaptiveLayout.singleHero ? 'max-w-xl mx-auto' : 'w-full'
+            }`}
+          >
             {filteredBatches.map((batch) => (
               <KitchenCard
                 key={batch.id}
@@ -481,6 +600,8 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
                 onFinish={handleFinishBatch}
                 onDelete={handleDeleteBatch}
                 isProcessing={isProcessingBatchId === batch.id}
+                compact={adaptiveLayout.isCompact}
+                maxItemsHeightClass={adaptiveLayout.maxItemsHeightClass}
               />
             ))}
           </div>

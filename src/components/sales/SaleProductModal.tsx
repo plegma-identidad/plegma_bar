@@ -1676,9 +1676,9 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
       {/* Sub-modal: Creación Rápida de Insumo o Producción desde la Receta (Requerimiento 1) */}
       {isQuickCreateOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 flex flex-col space-y-0">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-hidden border border-slate-200 flex flex-col space-y-0">
             {/* Header */}
-            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shadow-xs">
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shadow-xs shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold">
                   <Plus className="w-4 h-4" />
@@ -1700,7 +1700,7 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
             </div>
 
             {/* Body */}
-            <div className="p-5 space-y-4 text-xs">
+            <div className="p-5 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto">
               {quickError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-bold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />

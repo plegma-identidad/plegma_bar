@@ -87,10 +87,10 @@ export const ExpenseEditModal: React.FC<ExpenseEditModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl flex flex-col overflow-hidden border border-slate-200">
+    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden border border-slate-200">
         {/* Header */}
-        <div className="bg-slate-900 text-white p-5 flex items-center justify-between border-b border-slate-800">
+        <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-bold shadow-md">
               <Edit2 className="w-5 h-5" />
@@ -115,7 +115,7 @@ export const ExpenseEditModal: React.FC<ExpenseEditModalProps> = ({
         </div>
 
         {/* Formulario */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs bg-slate-50">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs bg-slate-50 flex-1 min-h-0 overflow-y-auto">
           {/* Concepto */}
           <div>
             <label className="block text-slate-700 font-extrabold mb-1.5 uppercase tracking-wider text-[11px]">

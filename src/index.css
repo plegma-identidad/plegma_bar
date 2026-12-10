@@ -22,6 +22,20 @@
   }
 }
 
+/* Ocultar barras de scroll en todos los modales y paneles flotantes (scroll con rueda / táctil) */
+.fixed.inset-0,
+.fixed.inset-0 * {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.fixed.inset-0::-webkit-scrollbar,
+.fixed.inset-0 *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media print {
   @page {
     margin: 0;

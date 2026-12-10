@@ -28,7 +28,7 @@ export const ProductionConsolidatedModal: React.FC<ProductionConsolidatedModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-[110] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
       <div className="bg-slate-900 border-2 border-slate-700 rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden">
         {/* Cabecera */}
         <div className="px-6 py-4 bg-slate-800 border-b border-slate-700 flex items-center justify-between">

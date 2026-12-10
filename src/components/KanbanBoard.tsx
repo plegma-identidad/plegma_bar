@@ -892,7 +892,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       {/* Modal para Agregar / Cambiar Foto de Tarjeta del Proveedor */}
       {photoModalProvider && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">

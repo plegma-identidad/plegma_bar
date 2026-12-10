@@ -63,7 +63,50 @@ const getNormalizedItemKey = (name: string, comment?: string, options?: any[]): 
   return `${normName}___${normComment}___${normOpts}`;
 };
 
+const KDS_LOCAL_EVENT = 'plegma:kds-updated';
+const KDS_BROADCAST_CHANNEL = 'plegma_kds_events';
+const KDS_SUPABASE_BROADCAST_TOPIC = 'plegma_kds_live_events';
+
 export const kitchenService = {
+  /**
+   * Emite un evento instantáneo (sin polling ni procesos de fondo) para actualizar
+   * el Monitor de Cocina en la misma pestaña, otras pestañas y otros dispositivos.
+   */
+  notifyKitchenUpdate(reason: string = 'update'): void {
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(KDS_LOCAL_EVENT, { detail: { reason, ts: Date.now() } }));
+        if (typeof BroadcastChannel !== 'undefined') {
+          const bc = new BroadcastChannel(KDS_BROADCAST_CHANNEL);
+          bc.postMessage({ type: KDS_LOCAL_EVENT, reason, ts: Date.now() });
+          bc.close();
+        }
+      }
+    } catch {
+      // Silencioso si BroadcastChannel no está disponible
+    }
+
+    try {
+      const channel = supabase.channel(KDS_SUPABASE_BROADCAST_TOPIC);
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          channel
+            .send({
+              type: 'broadcast',
+              event: 'kds_updated',
+              payload: { reason, ts: Date.now() },
+            })
+            .finally(() => {
+              setTimeout(() => {
+                supabase.removeChannel(channel);
+              }, 300);
+            });
+        }
+      });
+    } catch {
+      // Respaldo silencioso
+    }
+  },
   /**
    * Obtiene todos los lotes de cocina activos (Pendiente o En preparación) o según filtros
    */
@@ -233,6 +276,7 @@ export const kitchenService = {
       });
 
       // 4. Verificar cancelaciones desde POS de ítems que ya estaban enviados
+      let hasCancelledUpdates = false;
       if (existingBatches.length > 0) {
         for (const batch of existingBatches) {
           if (batch.status === 'Pendiente' || batch.status === 'En preparación') {
@@ -253,6 +297,7 @@ export const kitchenService = {
                       alert_message: '🚫 CANCELADO EN SALÓN — NO PREPARAR',
                     })
                     .eq('id', bItem.id);
+                  hasCancelledUpdates = true;
                 }
               }
             }
@@ -262,6 +307,9 @@ export const kitchenService = {
 
       // 5. Si no hay ítems nuevos que cocinar, terminamos
       if (newItemsToSend.length === 0) {
+        if (hasCancelledUpdates) {
+          this.notifyKitchenUpdate('item_cancelled');
+        }
         return {
           success: true,
           batchCreated: false,
@@ -329,6 +377,8 @@ export const kitchenService = {
           t2_comanda_at: order.t2ComandaAt || new Date().toISOString(),
         })
         .eq('id', order.id);
+
+      this.notifyKitchenUpdate('batch_created');
 
       return {
         success: true,
@@ -404,6 +454,8 @@ export const kitchenService = {
           })
           .eq('id', batch.order_id);
       }
+
+      this.notifyKitchenUpdate('batch_started');
 
       return {
         success: true,
@@ -498,6 +550,8 @@ export const kitchenService = {
           .eq('id', batch.order_id);
       }
 
+      this.notifyKitchenUpdate('batch_finished');
+
       return {
         success: true,
         message: `Comanda #${batch.order_number} finalizada y marcada como Lista 🔵.`,
@@ -518,6 +572,7 @@ export const kitchenService = {
         console.error('Error al eliminar lote en cocina:', error);
         return false;
       }
+      this.notifyKitchenUpdate('batch_deleted');
       return true;
     } catch (err) {
       console.error('Exception en deleteBatch:', err);
@@ -526,36 +581,79 @@ export const kitchenService = {
   },
 
   /**
-   * Suscribe en tiempo real a cambios en lotes e ítems de cocina mediante Supabase Realtime
+   * Suscribe de forma 100% orientada a eventos (sin polling) a nuevas comandas y cambios de cocina:
+   * - Postgres Changes (Supabase Realtime) en kitchen_batches, kitchen_batch_items y sale_orders
+   * - Broadcast de Supabase (multidispositivo inmediato incluso sin publicación de replicación)
+   * - BroadcastChannel y CustomEvent del navegador (mismo dispositivo / otras pestañas)
    */
   subscribeToChanges(onUpdate: () => void): () => void {
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const triggerDebounced = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        onUpdate();
+      }, 220);
+    };
+
+    const cleanups: Array<() => void> = [];
+
+    // 1. Eventos locales (misma pestaña)
+    if (typeof window !== 'undefined') {
+      const handleLocalEvent = () => triggerDebounced();
+      window.addEventListener(KDS_LOCAL_EVENT, handleLocalEvent);
+      cleanups.push(() => window.removeEventListener(KDS_LOCAL_EVENT, handleLocalEvent));
+
+      // 2. Eventos entre pestañas del mismo navegador
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const bc = new BroadcastChannel(KDS_BROADCAST_CHANNEL);
+          bc.onmessage = () => triggerDebounced();
+          cleanups.push(() => bc.close());
+        } catch {
+          // Ignorar si BroadcastChannel no está disponible
+        }
+      }
+    }
+
+    // 3. Eventos push desde Supabase (Postgres Changes + Broadcast multidispositivo)
     try {
-      const channel = supabase
+      const dbChannel = supabase
         .channel('kds_realtime_channel_' + Math.random().toString(36).substring(7))
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'kitchen_batches' },
-          () => onUpdate()
+          () => triggerDebounced()
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'kitchen_batch_items' },
-          () => onUpdate()
+          () => triggerDebounced()
         )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'sale_orders' },
-          () => onUpdate()
+          () => triggerDebounced()
         )
         .subscribe();
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
+      const broadcastChannel = supabase
+        .channel(KDS_SUPABASE_BROADCAST_TOPIC)
+        .on('broadcast', { event: 'kds_updated' }, () => triggerDebounced())
+        .subscribe();
+
+      cleanups.push(() => {
+        supabase.removeChannel(dbChannel);
+        supabase.removeChannel(broadcastChannel);
+      });
     } catch (err) {
-      console.warn('Advertencia al suscribir canal Realtime de cocina:', err);
-      return () => {};
+      console.warn('Advertencia al suscribir canal de eventos de cocina:', err);
     }
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      cleanups.forEach((fn) => fn());
+    };
   },
 
   /**

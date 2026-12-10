@@ -24,6 +24,8 @@ interface KitchenCardProps {
   onFinish: (batchId: string) => void;
   onDelete?: (batchId: string) => void;
   isProcessing?: boolean;
+  compact?: boolean;
+  maxItemsHeightClass?: string;
 }
 
 export const KitchenCard: React.FC<KitchenCardProps> = ({
@@ -34,6 +36,8 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
   onFinish,
   onDelete,
   isProcessing = false,
+  compact = false,
+  maxItemsHeightClass,
 }) => {
   // Tick en vivo cada 1 segundo para actualizar contadores locales sin recargar la red
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -120,45 +124,45 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
 
   return (
     <div
-      className={`flex flex-col min-w-0 sm:min-w-[320px] max-w-lg w-full bg-slate-900/95 rounded-3xl border-2 transition-all duration-200 shadow-2xl overflow-hidden select-none ${semaforo.cardBorder
+      className={`flex flex-col min-w-0 w-full h-full bg-slate-900/95 rounded-2xl sm:rounded-3xl border-2 transition-all duration-200 shadow-2xl overflow-hidden select-none ${semaforo.cardBorder
         } ${isSelected ? 'ring-4 ring-amber-400 border-amber-400 scale-[1.01]' : ''}`}
     >
       {/* 1. ENCABEZADO SUPERIOR */}
-      <div className="bg-slate-800/90 px-4 py-3.5 border-b border-slate-700/80 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className={`bg-slate-800/90 ${compact ? 'px-3 py-2.5' : 'px-4 py-3.5'} border-b border-slate-700/80 flex items-center justify-between gap-2`}>
+        <div className="flex items-center gap-2.5 min-w-0">
           {/* Checkbox táctil amplio */}
           {batch.status === 'Pendiente' && (
             <input
               type="checkbox"
               checked={isSelected}
               onChange={() => onToggleSelect(batch.id)}
-              className="w-5 h-5 rounded-lg text-amber-500 bg-slate-950 border-slate-600 focus:ring-amber-400 cursor-pointer"
+              className="w-5 h-5 rounded-lg text-amber-500 bg-slate-950 border-slate-600 focus:ring-amber-400 cursor-pointer shrink-0"
             />
           )}
 
           {/* Número de comanda destacado */}
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono font-black text-3xl text-white tracking-tight drop-shadow-sm">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`font-mono font-black ${compact ? 'text-2xl' : 'text-3xl'} text-white tracking-tight drop-shadow-sm leading-none`}>
                 #{batch.orderNumber}
               </span>
               {batch.batchNumber > 1 && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-orange-500 text-slate-950 shadow-sm animate-pulse">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-orange-500 text-slate-950 shadow-sm animate-pulse">
                   Agregado #{batch.batchNumber}
                 </span>
               )}
             </div>
-            <div className="text-xs text-slate-400 flex items-center gap-1.5 font-medium whitespace-nowrap mt-0.5">
-              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <div className="text-[11px] text-slate-400 flex items-center gap-1 font-medium whitespace-nowrap mt-1">
+              <Clock className="w-3 h-3 text-slate-400 shrink-0" />
               <span>Ingreso: <strong className="text-slate-200">{formattedCreatedTime}</strong></span>
             </div>
           </div>
         </div>
 
         {/* Badge Semáforo / Estado y botón de descarte */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div className="text-right">
-            <div className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm ${semaforo.badgeBg}`}>
+            <div className={`${compact ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'} rounded-xl font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm ${semaforo.badgeBg}`}>
               {batch.status === 'Pendiente' ? (
                 <Clock className="w-3.5 h-3.5 shrink-0" />
               ) : (
@@ -166,7 +170,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
               )}
               <span>{batch.status}</span>
             </div>
-            <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wide block mt-1">
+            <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wide block mt-0.5">
               {semaforo.statusLabel}
             </span>
           </div>
@@ -189,7 +193,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
       </div>
 
       {/* 2. CANAL DE VENTA Y DETALLES DE MESA / ENTREGA */}
-      <div className="bg-slate-800/50 px-4 py-2.5 border-b border-slate-700/60 flex items-center justify-between gap-2 flex-wrap text-xs">
+      <div className={`bg-slate-800/50 ${compact ? 'px-3 py-2' : 'px-4 py-2.5'} border-b border-slate-700/60 flex items-center justify-between gap-2 flex-wrap text-xs`}>
         <div className="flex items-center gap-2 flex-wrap">
           {batch.saleTypeName.toLowerCase().includes('salón') || batch.saleTypeName.toLowerCase().includes('salon') ? (
             <span className="flex items-center gap-1.5 text-amber-400 font-black text-sm bg-amber-500/10 px-2.5 py-1 rounded-xl border border-amber-500/20">
@@ -226,14 +230,14 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
       </div>
 
       {/* 3. CONTADOR DE TIEMPO EN VIVO */}
-      <div className={`px-4 py-2.5 border-b text-xs flex items-center justify-between font-mono font-bold tracking-wide ${semaforo.bannerBg}`}>
+      <div className={`${compact ? 'px-3 py-2' : 'px-4 py-2.5'} border-b text-xs flex items-center justify-between font-mono font-bold tracking-wide ${semaforo.bannerBg}`}>
         {batch.status === 'Pendiente' ? (
           <>
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0 text-emerald-400" />
               <span className="uppercase tracking-wider font-extrabold text-[11px]">Tiempo de Espera:</span>
             </div>
-            <div className="text-xl font-black tracking-wider text-emerald-400">
+            <div className={`${compact ? 'text-lg' : 'text-xl'} font-black tracking-wider text-emerald-400`}>
               {formatTime(totalElapsedSec)}
             </div>
           </>
@@ -244,7 +248,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
               <span className="uppercase tracking-wider font-extrabold text-[11px] text-blue-200">Preparación Activa:</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xl font-black text-blue-300 tracking-wider">
+              <span className={`${compact ? 'text-lg' : 'text-xl'} font-black text-blue-300 tracking-wider`}>
                 {formatTime(prepElapsedSec)}
               </span>
               <span className="text-[11px] text-slate-400 font-semibold">
@@ -256,7 +260,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
       </div>
 
       {/* 4. LISTADO DE PRODUCTOS DE FABRICACIÓN */}
-      <div className="p-4 flex-1 space-y-3 overflow-y-auto max-h-[460px] min-h-[220px] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-slate-900/40 [&::-webkit-scrollbar-thumb]:bg-slate-700/80 [&::-webkit-scrollbar-thumb]:rounded-full">
+      <div className={`${compact ? 'p-3 space-y-2' : 'p-4 space-y-3'} flex-1 overflow-y-auto no-scrollbar overscroll-contain ${maxItemsHeightClass || (compact ? 'max-h-[340px]' : 'max-h-[460px]')}`}>
         {batch.items.map((item, idx) => {
           const isCancelled = item.itemStatus === 'Cancelado';
 
@@ -272,16 +276,16 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
           return (
             <div
               key={item.id || idx}
-              className={`p-3.5 rounded-2xl border transition-all ${isCancelled
+              className={`${compact ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} border transition-all ${isCancelled
                 ? 'bg-rose-950/40 border-rose-800/80 text-rose-300 line-through opacity-80'
                 : 'bg-slate-800/80 border-slate-700/80 text-slate-100 hover:border-slate-600 shadow-sm'
                 }`}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 flex-1 min-w-0">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 flex-1 min-w-0">
                   {/* Cantidad grande táctil con alto contraste */}
                   <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-base shrink-0 shadow-md ${isCancelled
+                    className={`${compact ? 'w-7 h-7 text-sm rounded-lg' : 'w-9 h-9 text-base rounded-xl'} flex items-center justify-center font-black shrink-0 shadow-md ${isCancelled
                       ? 'bg-rose-900 text-rose-200'
                       : 'bg-amber-400 text-slate-950 ring-2 ring-amber-500/20'
                       }`}
@@ -291,7 +295,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
 
                   <div className="flex-1 min-w-0">
                     {/* Nombre del plato */}
-                    <p className={`font-black text-base leading-snug ${isCancelled ? 'line-through text-rose-300' : 'text-white'}`}>
+                    <p className={`font-black ${compact ? 'text-sm' : 'text-base'} leading-snug break-words ${isCancelled ? 'line-through text-rose-300' : 'text-white'}`}>
                       {item.productName}
                     </p>
 
@@ -375,13 +379,13 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
       </div>
 
       {/* 5. PIE DE TARJETA CON BOTÓN TÁCTIL PRINCIPAL */}
-      <div className="p-3.5 bg-slate-800/95 border-t border-slate-700 flex items-center gap-2">
+      <div className={`${compact ? 'p-2.5' : 'p-3.5'} bg-slate-800/95 border-t border-slate-700 flex items-center gap-2 shrink-0`}>
         {batch.status === 'Pendiente' ? (
           <button
             type="button"
             disabled={isProcessing}
             onClick={() => onStart(batch.id)}
-            className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-98 text-slate-950 font-black rounded-2xl text-sm transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className={`w-full ${compact ? 'py-2.5 text-xs' : 'py-3.5 text-sm'} bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-98 text-slate-950 font-black rounded-2xl transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50`}
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Iniciar Preparación</span>
@@ -391,7 +395,7 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
             type="button"
             disabled={isProcessing}
             onClick={() => onFinish(batch.id)}
-            className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 active:scale-98 text-white font-black rounded-2xl text-sm transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className={`w-full ${compact ? 'py-2.5 text-xs' : 'py-3.5 text-sm'} bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 active:scale-98 text-white font-black rounded-2xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50`}
           >
             <CheckCircle2 className="w-5 h-5" />
             <span>Marcar como Lista 🔵</span>
