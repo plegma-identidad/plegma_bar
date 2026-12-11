@@ -15,21 +15,27 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  Tag,
+  FileText,
+  Copy,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCenters } from '../../context/CenterContext';
 import { centersService } from '../../services/centersService';
-import { Center } from '../../types';
+import { centerPricingService } from '../../services/centerPricingService';
+import { CenterPricingComparisonTab } from './CenterPricingComparisonTab';
+import { Center, ConcessionType } from '../../types';
 
 const PAGE_SIZE = 10;
 
 export const CentersManagementView: React.FC = () => {
-  const { showToast } = useApp();
+  const { showToast, saleProducts, combos } = useApp();
   const { appUser, canEditModule } = useAuth();
   const { organization, allCenters, activeCenterId, selectCenter, refreshCenters } = useCenters();
 
   const canManage = Boolean(appUser?.isSuperAdmin || canEditModule('maestros-centros'));
+  const [activeSubTab, setActiveSubTab] = useState<'concesiones' | 'precios'>('concesiones');
 
   // Form Razón Social
   const [orgForm, setOrgForm] = useState({
@@ -58,6 +64,15 @@ export const CentersManagementView: React.FC = () => {
     managerName: string;
     isDefault: boolean;
     active: boolean;
+    concessionType: ConcessionType;
+    royaltyPercent: string;
+    inheritsFiscalFromOrg: boolean;
+    fiscalLegalName: string;
+    fiscalTradeName: string;
+    fiscalCuit: string;
+    fiscalTaxCondition: string;
+    fiscalPosNumber: string;
+    fiscalAddress: string;
     saving: boolean;
   }>({
     isOpen: false,
@@ -68,6 +83,15 @@ export const CentersManagementView: React.FC = () => {
     managerName: '',
     isDefault: false,
     active: true,
+    concessionType: 'Propia',
+    royaltyPercent: '0',
+    inheritsFiscalFromOrg: true,
+    fiscalLegalName: '',
+    fiscalTradeName: '',
+    fiscalCuit: '',
+    fiscalTaxCondition: 'Responsable Inscripto',
+    fiscalPosNumber: '',
+    fiscalAddress: '',
     saving: false,
   });
 
@@ -140,6 +164,9 @@ export const CentersManagementView: React.FC = () => {
   };
 
   const openCenterModal = (center?: Center) => {
+    const hasOwnPos = Boolean(center?.fiscalPosNumber && center.fiscalPosNumber.trim());
+    const inherits = center ? (center.inheritsFiscalFromOrg ?? !hasOwnPos) : true;
+
     setCenterModal({
       isOpen: true,
       id: center?.id,
@@ -150,6 +177,15 @@ export const CentersManagementView: React.FC = () => {
       managerName: center?.managerName || '',
       isDefault: center?.isDefault ?? allCenters.length === 0,
       active: center?.active ?? true,
+      concessionType: center?.concessionType || 'Propia',
+      royaltyPercent: String(center?.royaltyPercent ?? 0),
+      inheritsFiscalFromOrg: inherits,
+      fiscalLegalName: center?.fiscalLegalName || organization?.legalName || '',
+      fiscalTradeName: center?.fiscalTradeName || organization?.tradeName || organization?.legalName || '',
+      fiscalCuit: center?.fiscalCuit || organization?.cuit || '',
+      fiscalTaxCondition: center?.fiscalTaxCondition || 'Responsable Inscripto',
+      fiscalPosNumber: center?.fiscalPosNumber || '',
+      fiscalAddress: center?.fiscalAddress || center?.address || organization?.address || '',
       saving: false,
     });
   };
@@ -165,6 +201,24 @@ export const CentersManagementView: React.FC = () => {
       return;
     }
 
+    const isNewCenter = !centerModal.id;
+    const posClean = centerModal.fiscalPosNumber.trim();
+    // Si aún no tiene Punto de Venta propio o hereda de Casa Central, copiar datos fiscales desde Casa Central
+    const shouldCopyFromOrg = centerModal.inheritsFiscalFromOrg || !posClean;
+
+    const resolvedFiscalLegalName = shouldCopyFromOrg
+      ? organization.legalName || centerModal.fiscalLegalName
+      : centerModal.fiscalLegalName || organization.legalName;
+    const resolvedFiscalTradeName = shouldCopyFromOrg
+      ? organization.tradeName || organization.legalName || centerModal.fiscalTradeName
+      : centerModal.fiscalTradeName || organization.tradeName;
+    const resolvedFiscalCuit = shouldCopyFromOrg
+      ? organization.cuit || centerModal.fiscalCuit
+      : centerModal.fiscalCuit || organization.cuit;
+    const resolvedFiscalAddress = shouldCopyFromOrg
+      ? organization.address || centerModal.address || centerModal.fiscalAddress
+      : centerModal.fiscalAddress || centerModal.address || organization.address;
+
     setCenterModal((prev) => ({ ...prev, saving: true }));
     const res = await centersService.saveCenter({
       id: centerModal.id,
@@ -176,6 +230,15 @@ export const CentersManagementView: React.FC = () => {
       managerName: centerModal.managerName,
       isDefault: centerModal.isDefault,
       active: centerModal.active,
+      concessionType: centerModal.concessionType,
+      royaltyPercent: Number(centerModal.royaltyPercent) || 0,
+      inheritsFiscalFromOrg: shouldCopyFromOrg,
+      fiscalLegalName: resolvedFiscalLegalName,
+      fiscalTradeName: resolvedFiscalTradeName,
+      fiscalCuit: resolvedFiscalCuit,
+      fiscalTaxCondition: centerModal.fiscalTaxCondition || 'Responsable Inscripto',
+      fiscalPosNumber: posClean,
+      fiscalAddress: resolvedFiscalAddress,
     });
 
     if (res.error || !res.data) {
@@ -184,12 +247,21 @@ export const CentersManagementView: React.FC = () => {
       return;
     }
 
+    // Al crear una concesión nueva, copiar automáticamente precios y disponibilidad desde Casa Madre
+    if (isNewCenter) {
+      await centerPricingService
+        .copyFromHouseToCenter(res.data.id, saleProducts || [], combos || [], {
+          overwriteExisting: false,
+        })
+        .catch(() => {});
+    }
+
     setCenterModal((prev) => ({ ...prev, isOpen: false, saving: false }));
     await refreshCenters();
     showToast(
       centerModal.id
         ? `Concesión "${res.data.name}" actualizada.`
-        : `Concesión "${res.data.name}" creada con éxito.`,
+        : `Concesión "${res.data.name}" creada con precios y datos iniciales de Casa Central.`,
       'success'
     );
   };
@@ -228,7 +300,7 @@ export const CentersManagementView: React.FC = () => {
           </p>
         </div>
 
-        {canManage && (
+        {canManage && activeSubTab === 'concesiones' && (
           <button
             type="button"
             onClick={() => openCenterModal()}
@@ -239,6 +311,40 @@ export const CentersManagementView: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* Navegación por Pestañas: Concesiones & Datos Fiscales | Comparativo de Precios */}
+      <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs w-fit max-w-full overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('concesiones')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+            activeSubTab === 'concesiones'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          <span>Concesiones & Datos Fiscales</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('precios')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+            activeSubTab === 'precios'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Tag className="w-4 h-4" />
+          <span>Precios & Disponibilidad (Comparativo)</span>
+        </button>
+      </div>
+
+      {activeSubTab === 'precios' ? (
+        <CenterPricingComparisonTab canManage={canManage} />
+      ) : (
+        <>
 
       {/* 1. Razón Social Madre */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
@@ -412,7 +518,8 @@ export const CentersManagementView: React.FC = () => {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <th className="py-3 px-4">Código</th>
-                <th className="py-3 px-4">Concesión & Ubicación</th>
+                <th className="py-3 px-4">Concesión & Tipo</th>
+                <th className="py-3 px-4">Datos Fiscales / PV</th>
                 <th className="py-3 px-4">Encargado / Contacto</th>
                 <th className="py-3 px-4">Estado</th>
                 <th className="py-3 px-4">Sesión</th>
@@ -422,7 +529,7 @@ export const CentersManagementView: React.FC = () => {
             <tbody className="divide-y divide-slate-100 text-xs">
               {paginatedCenters.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 6 : 5} className="py-10 text-center text-slate-400">
+                  <td colSpan={canManage ? 7 : 6} className="py-10 text-center text-slate-400">
                     No se encontraron concesiones que coincidan con el filtro.
                   </td>
                 </tr>
@@ -454,7 +561,25 @@ export const CentersManagementView: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-4">
-                        <p className="font-bold text-slate-900">{center.name}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-bold text-slate-900">{center.name}</p>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                              center.concessionType === 'Franquicia'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : center.concessionType === 'Concesión'
+                                ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {center.concessionType || 'Propia'}
+                          </span>
+                          {Number(center.royaltyPercent || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                              Canon {center.royaltyPercent}%
+                            </span>
+                          )}
+                        </div>
                         {center.address ? (
                           <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                             <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
@@ -463,6 +588,29 @@ export const CentersManagementView: React.FC = () => {
                         ) : (
                           <p className="text-[11px] text-slate-400 italic mt-0.5">Sin dirección</p>
                         )}
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {center.fiscalPosNumber ? (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[10px] font-bold">
+                                PV {center.fiscalPosNumber}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                Hereda Casa Central
+                              </span>
+                            )}
+                            <span className="text-[11px] font-semibold text-slate-700 truncate max-w-[140px]">
+                              {center.fiscalCuit || organization?.cuit || 'Sin CUIT'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 truncate max-w-[180px]">
+                            {center.fiscalLegalName || organization?.legalName || '—'} ·{' '}
+                            {center.fiscalTaxCondition || 'Resp. Inscripto'}
+                          </p>
+                        </div>
                       </td>
 
                       <td className="py-3 px-4">
@@ -584,11 +732,13 @@ export const CentersManagementView: React.FC = () => {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal Crear / Editar Concesión */}
       {centerModal.isOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <h3 className="font-extrabold text-slate-900 text-base">
                 {centerModal.id ? 'Editar Concesión' : 'Nueva Concesión / Centro'}
@@ -674,6 +824,195 @@ export const CentersManagementView: React.FC = () => {
                     placeholder="Teléfono del local"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#e84b73]"
                   />
+                </div>
+              </div>
+
+              {/* Tipo de Concesión y Canon */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Tipo de Concesión
+                  </label>
+                  <select
+                    value={centerModal.concessionType}
+                    onChange={(e) =>
+                      setCenterModal((p) => ({
+                        ...p,
+                        concessionType: e.target.value as ConcessionType,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:border-[#e84b73]"
+                  >
+                    <option value="Propia">Propia (Sucursal propia)</option>
+                    <option value="Concesión">Concesión (Predio / Club / Empresa)</option>
+                    <option value="Franquicia">Franquicia</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Canon / Comisión (%) — opcional
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={centerModal.royaltyPercent}
+                    onChange={(e) =>
+                      setCenterModal((p) => ({ ...p, royaltyPercent: e.target.value }))
+                    }
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#e84b73]"
+                  />
+                </div>
+              </div>
+
+              {/* Datos Fiscales y Punto de Venta */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[#e84b73]" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                      Datos Fiscales & Punto de Venta
+                    </span>
+                  </div>
+                  {organization && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCenterModal((p) => ({
+                          ...p,
+                          inheritsFiscalFromOrg: true,
+                          fiscalLegalName: organization.legalName || '',
+                          fiscalTradeName: organization.tradeName || organization.legalName || '',
+                          fiscalCuit: organization.cuit || '',
+                          fiscalAddress: organization.address || p.address || '',
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-amber-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3 text-amber-600" />
+                      <span>Copiar de Casa Central</span>
+                    </button>
+                  )}
+                </div>
+
+                <label className="flex items-start gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={centerModal.inheritsFiscalFromOrg}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setCenterModal((p) => ({
+                        ...p,
+                        inheritsFiscalFromOrg: checked,
+                        ...(checked && organization
+                          ? {
+                              fiscalLegalName: organization.legalName || '',
+                              fiscalTradeName:
+                                organization.tradeName || organization.legalName || '',
+                              fiscalCuit: organization.cuit || '',
+                              fiscalAddress: organization.address || p.address || '',
+                            }
+                          : {}),
+                      }));
+                    }}
+                    className="mt-0.5 rounded border-slate-300 text-[#e84b73] focus:ring-[#e84b73]"
+                  />
+                  <span>
+                    Aún no tiene punto de venta propio — copiar automáticamente datos fiscales desde{' '}
+                    <strong>Casa Central</strong> (se puede modificar más adelante).
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Punto de Venta (PV)
+                    </label>
+                    <input
+                      type="text"
+                      value={centerModal.fiscalPosNumber}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCenterModal((p) => ({
+                          ...p,
+                          fiscalPosNumber: val,
+                          inheritsFiscalFromOrg: val.trim() ? false : p.inheritsFiscalFromOrg,
+                        }));
+                      }}
+                      placeholder="Ej: 0002 (vacío = Casa Central)"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold focus:outline-none focus:border-[#e84b73]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      CUIT Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={centerModal.fiscalCuit}
+                      disabled={centerModal.inheritsFiscalFromOrg}
+                      onChange={(e) =>
+                        setCenterModal((p) => ({ ...p, fiscalCuit: e.target.value }))
+                      }
+                      placeholder="30-00000000-0"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 text-xs focus:outline-none focus:border-[#e84b73]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Condición IVA
+                    </label>
+                    <select
+                      value={centerModal.fiscalTaxCondition}
+                      disabled={centerModal.inheritsFiscalFromOrg}
+                      onChange={(e) =>
+                        setCenterModal((p) => ({ ...p, fiscalTaxCondition: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 text-xs font-semibold focus:outline-none focus:border-[#e84b73]"
+                    >
+                      <option value="Responsable Inscripto">Responsable Inscripto</option>
+                      <option value="Monotributo">Monotributo</option>
+                      <option value="Exento">Exento</option>
+                      <option value="Consumidor Final">Consumidor Final</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Razón Social Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={centerModal.fiscalLegalName}
+                      disabled={centerModal.inheritsFiscalFromOrg}
+                      onChange={(e) =>
+                        setCenterModal((p) => ({ ...p, fiscalLegalName: e.target.value }))
+                      }
+                      placeholder="Razón social facturación"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 text-xs focus:outline-none focus:border-[#e84b73]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Domicilio Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={centerModal.fiscalAddress}
+                      disabled={centerModal.inheritsFiscalFromOrg}
+                      onChange={(e) =>
+                        setCenterModal((p) => ({ ...p, fiscalAddress: e.target.value }))
+                      }
+                      placeholder="Domicilio fiscal"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 text-xs focus:outline-none focus:border-[#e84b73]"
+                    />
+                  </div>
                 </div>
               </div>
 

@@ -4,6 +4,7 @@ import {
   KitchenBatch,
   KitchenBatchItem,
   KitchenBatchStatus,
+  KitchenItemStatus,
   SaleOrder,
   SaleOrderItem,
   SaleProduct,
@@ -239,10 +240,10 @@ export const kitchenService = {
         };
       }
 
-      // 2. Obtener lotes previos existentes de esta comanda
+      // 2. Obtener lotes previos existentes de esta comanda (activos y finalizados)
       const existingBatches = await this.getBatches({ activeOnly: false, orderId: order.id });
 
-      // Calcular qué ítems ya fueron enviados en lotes anteriores
+      // Calcular qué ítems ya fueron enviados en lotes anteriores (incluye lotes ya finalizados/entregados)
       const previouslySentItemKeys = new Map<string, number>();
       existingBatches.forEach((batch) => {
         batch.items.forEach((it) => {
@@ -252,6 +253,13 @@ export const kitchenService = {
             previouslySentItemKeys.set(key, currentQty + it.quantity);
           }
         });
+      });
+
+      // Mapa de cantidades actuales en la comanda del POS
+      const currentOrderQtyByKey = new Map<string, number>();
+      kitchenItems.forEach((item) => {
+        const key = getNormalizedItemKey(item.productName, item.lineComment, item.selectedOptions);
+        currentOrderQtyByKey.set(key, (currentOrderQtyByKey.get(key) || 0) + item.quantity);
       });
 
       // 3. Determinar si hay ítems NUEVOS o incrementales
@@ -275,30 +283,43 @@ export const kitchenService = {
         }
       });
 
-      // 4. Verificar cancelaciones desde POS de ítems que ya estaban enviados
+      // 4. Verificar cancelaciones reales desde POS (usando la misma clave normalizada para evitar falsas cancelaciones)
       let hasCancelledUpdates = false;
       if (existingBatches.length > 0) {
+        const remainingExpectedByKey = new Map<string, number>(currentOrderQtyByKey);
+
+        // Primero descontar ítems ya despachados/listos (no se cancelan retroactivamente)
+        existingBatches.forEach((batch) => {
+          const isFinishedBatch = batch.status !== 'Pendiente' && batch.status !== 'En preparación';
+          batch.items.forEach((bItem) => {
+            if (bItem.itemStatus === 'Cancelado') return;
+            if (isFinishedBatch || bItem.itemStatus === 'Listo') {
+              const key = getNormalizedItemKey(bItem.productName, bItem.lineComment, bItem.selectedOptions);
+              const left = remainingExpectedByKey.get(key) || 0;
+              remainingExpectedByKey.set(key, Math.max(0, left - bItem.quantity));
+            }
+          });
+        });
+
+        // Luego validar ítems activos pendientes o en preparación
         for (const batch of existingBatches) {
           if (batch.status === 'Pendiente' || batch.status === 'En preparación') {
             for (const bItem of batch.items) {
-              if (bItem.itemStatus === 'Activo') {
-                const stillExists = kitchenItems.some(
-                  (ki) =>
-                    (ki.id && ki.id === bItem.saleOrderItemId) ||
-                    (ki.productName === bItem.productName && (ki.lineComment || '') === (bItem.lineComment || ''))
-                );
+              if (bItem.itemStatus === 'Cancelado' || bItem.itemStatus === 'Listo') continue;
+              const key = getNormalizedItemKey(bItem.productName, bItem.lineComment, bItem.selectedOptions);
+              const expectedLeft = remainingExpectedByKey.get(key) || 0;
 
-                if (!stillExists) {
-                  // El ítem fue retirado/cancelado en la comanda del POS
-                  await supabase
-                    .from('kitchen_batch_items')
-                    .update({
-                      item_status: 'Cancelado',
-                      alert_message: '🚫 CANCELADO EN SALÓN — NO PREPARAR',
-                    })
-                    .eq('id', bItem.id);
-                  hasCancelledUpdates = true;
-                }
+              if (expectedLeft <= 0) {
+                await supabase
+                  .from('kitchen_batch_items')
+                  .update({
+                    item_status: 'Cancelado',
+                    alert_message: '🚫 CANCELADO EN SALÓN — NO PREPARAR',
+                  })
+                  .eq('id', bItem.id);
+                hasCancelledUpdates = true;
+              } else {
+                remainingExpectedByKey.set(key, Math.max(0, expectedLeft - bItem.quantity));
               }
             }
           }
@@ -317,7 +338,60 @@ export const kitchenService = {
         };
       }
 
-      // 6. Determinar número de lote (Lote 1 para inicial, Lote 2+ para agregados)
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+      // 6. Buscar si ya existe un lote ACTIVO (Pendiente o En preparación) para esta comanda
+      //    - Si existe, incorporamos los ítems nuevos DENTRO de esa misma tarjeta/mesa con estado 'Pendiente'
+      //    - Si la tanda anterior ya fue marcada 'Listo' (entregada), se crea un lote nuevo solo con los ítems nuevos en 'Pendiente'
+      const existingActiveBatch = existingBatches.find(
+        (b) => b.status === 'Pendiente' || b.status === 'En preparación'
+      );
+
+      if (existingActiveBatch) {
+        const isAdditionToExisting = existingActiveBatch.items.length > 0;
+        const itemsPayload = newItemsToSend.map((item) => ({
+          batch_id: existingActiveBatch.id,
+          sale_order_item_id: item.id || null,
+          product_id: item.productId || null,
+          product_name: item.productName,
+          category: item.category || 'Cocina',
+          quantity: item.quantity,
+          selected_options: item.selectedOptions || [],
+          line_comment: item.lineComment || null,
+          item_status: 'Pendiente',
+          alert_message: isAdditionToExisting ? `AGREGADO|${hhmm}` : null,
+          created_at: nowIso,
+        }));
+
+        const { error: appendError } = await supabase
+          .from('kitchen_batch_items')
+          .insert(itemsPayload);
+
+        if (appendError) {
+          console.error('Error al incorporar agregados al lote activo de cocina:', appendError);
+          return { success: false, message: 'No se pudieron sumar los ítems al pedido en cocina.' };
+        }
+
+        // Actualizar nota general si cambió
+        if (order.generalNotes !== existingActiveBatch.generalNotes) {
+          await supabase
+            .from('kitchen_batches')
+            .update({ general_notes: order.generalNotes || null })
+            .eq('id', existingActiveBatch.id);
+        }
+
+        this.notifyKitchenUpdate('items_appended');
+
+        return {
+          success: true,
+          batchCreated: false,
+          message: `Ítems agregados como pendientes en la tarjeta activa de Comanda #${order.orderNumber}.`,
+        };
+      }
+
+      // 7. No hay lote activo (es comanda inicial o la tanda previa ya fue finalizada/entregada) -> crear lote nuevo solo con lo nuevo en 'Pendiente'
       const nextBatchNumber =
         existingBatches.length > 0
           ? Math.max(...existingBatches.map((b) => b.batchNumber || 1)) + 1
@@ -333,7 +407,7 @@ export const kitchenService = {
         client_name: order.clientName || 'Consumidor Final',
         general_notes: order.generalNotes || null,
         delivery_address: order.deliveryAddress || null,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       };
 
       const { data: insertedBatch, error: batchError } = await supabase
@@ -347,7 +421,6 @@ export const kitchenService = {
         return { success: false, message: 'No se pudo crear el lote de cocina en Supabase.' };
       }
 
-      // 7. Insertar ítems del lote
       const itemsPayload = newItemsToSend.map((item) => ({
         batch_id: insertedBatch.id,
         sale_order_item_id: item.id || null,
@@ -357,8 +430,9 @@ export const kitchenService = {
         quantity: item.quantity,
         selected_options: item.selectedOptions || [],
         line_comment: item.lineComment || null,
-        item_status: 'Activo',
-        created_at: new Date().toISOString(),
+        item_status: 'Pendiente',
+        alert_message: nextBatchNumber > 1 ? `AGREGADO|${hhmm}` : null,
+        created_at: nowIso,
       }));
 
       const { error: itemsError } = await supabase
@@ -374,7 +448,7 @@ export const kitchenService = {
         .from('sale_orders')
         .update({
           kitchen_status: 'Pendiente',
-          t2_comanda_at: order.t2ComandaAt || new Date().toISOString(),
+          t2_comanda_at: order.t2ComandaAt || nowIso,
         })
         .eq('id', order.id);
 
@@ -386,7 +460,7 @@ export const kitchenService = {
         message:
           nextBatchNumber === 1
             ? `Comanda #${order.orderNumber} enviada a Cocina.`
-            : `Agregado (Lote #${nextBatchNumber}) enviado a Cocina para Comanda #${order.orderNumber}.`,
+            : `Nuevo agregado enviado como pendiente para Comanda #${order.orderNumber}.`,
       };
     } catch (err) {
       console.error('Exception en syncOrderToKitchen:', err);
@@ -419,7 +493,14 @@ export const kitchenService = {
       }
 
       if (batch.status === 'En preparación') {
-        return { success: false, message: 'Este pedido ya se encuentra en preparación.' };
+        // Si ya estaba en preparación pero tiene ítems nuevos pendientes, pasarlos a En preparación
+        await supabase
+          .from('kitchen_batch_items')
+          .update({ item_status: 'En preparación' })
+          .eq('batch_id', batchId)
+          .in('item_status', ['Pendiente', 'Activo']);
+        this.notifyKitchenUpdate('batch_items_started');
+        return { success: true, message: `Agregados puestos en preparación para Comanda #${batch.order_number}.` };
       }
 
       // Tiempo de espera en minutos
@@ -443,6 +524,13 @@ export const kitchenService = {
         console.error('Error al iniciar preparación en cocina:', updateError);
         return { success: false, message: 'Error al actualizar estado en Supabase.' };
       }
+
+      // Pasar ítems pendientes/activos del lote a En preparación
+      await supabase
+        .from('kitchen_batch_items')
+        .update({ item_status: 'En preparación' })
+        .eq('batch_id', batchId)
+        .in('item_status', ['Pendiente', 'Activo']);
 
       // Sincronizar estado en Comandas POS
       if (batch.order_id) {
@@ -537,6 +625,13 @@ export const kitchenService = {
         return { success: false, message: 'Error al actualizar lote en Supabase.' };
       }
 
+      // Marcar todos los ítems no cancelados del lote como Listo
+      await supabase
+        .from('kitchen_batch_items')
+        .update({ item_status: 'Listo' })
+        .eq('batch_id', batchId)
+        .neq('item_status', 'Cancelado');
+
       // Sincronizar con Comandas POS para que pase a 'Listo' (azul)
       if (batch.order_id) {
         await supabase
@@ -559,6 +654,65 @@ export const kitchenService = {
     } catch (err) {
       console.error('Exception en finishBatch:', err);
       return { success: false, message: 'Error inesperado al finalizar comanda.' };
+    }
+  },
+
+  /**
+   * Actualiza el estado individual de un ítem dentro de una tarjeta KDS (Pendiente | En preparación | Listo)
+   */
+  async updateItemStatus(itemId: string, status: KitchenItemStatus): Promise<boolean> {
+    try {
+      const { error } = await supabase
+        .from('kitchen_batch_items')
+        .update({ item_status: status })
+        .eq('id', itemId);
+
+      if (error) {
+        console.error('Error al actualizar estado de ítem en cocina:', error);
+        return false;
+      }
+
+      this.notifyKitchenUpdate('item_status_updated');
+      return true;
+    } catch (err) {
+      console.error('Exception en updateItemStatus:', err);
+      return false;
+    }
+  },
+
+  /**
+   * Finaliza múltiples lotes agrupados en una misma tarjeta unificada de mesa/pedido
+   */
+  async finishMultipleBatches(
+    batchIds: string[],
+    userId?: string,
+    userName?: string
+  ): Promise<{ success: boolean; message: string }> {
+    try {
+      let lastMessage = 'Pedido marcado como listo 🔵.';
+      for (const id of batchIds) {
+        const res = await this.finishBatch(id, userId, userName);
+        if (res.success) lastMessage = res.message;
+      }
+      return { success: true, message: lastMessage };
+    } catch (err) {
+      console.error('Exception en finishMultipleBatches:', err);
+      return { success: false, message: 'Error al finalizar comandas agrupadas.' };
+    }
+  },
+
+  /**
+   * Elimina múltiples lotes agrupados en una misma tarjeta unificada
+   */
+  async deleteMultipleBatches(batchIds: string[]): Promise<boolean> {
+    try {
+      for (const id of batchIds) {
+        await this.deleteBatch(id);
+      }
+      return true;
+    } catch (err) {
+      console.error('Exception en deleteMultipleBatches:', err);
+      return false;
     }
   },
 
@@ -668,8 +822,8 @@ export const kitchenService = {
       if (batch.status !== 'Pendiente' && batch.status !== 'En preparación') return;
 
       batch.items.forEach((item) => {
-        // Excluir ítems cancelados
-        if (item.itemStatus === 'Cancelado') return;
+        // Excluir ítems cancelados o ya marcados como listos/emplatados
+        if (item.itemStatus === 'Cancelado' || item.itemStatus === 'Listo') return;
 
         // Normalizar opciones para ordenar y construir clave única
         const sortedOptions = (item.selectedOptions || [])

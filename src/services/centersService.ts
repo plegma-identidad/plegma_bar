@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { Center, Organization } from '../types';
+import { Center, ConcessionType, Organization } from '../types';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -30,6 +30,15 @@ function mapCenterRow(row: any): Center {
     isDefault: Boolean(row.is_default),
     active: row.active ?? true,
     createdAt: row.created_at || undefined,
+    concessionType: (row.concession_type as ConcessionType) || 'Propia',
+    royaltyPercent: row.royalty_percent != null ? Number(row.royalty_percent) : 0,
+    inheritsFiscalFromOrg: row.inherits_fiscal_from_org ?? true,
+    fiscalLegalName: row.fiscal_legal_name || '',
+    fiscalTradeName: row.fiscal_trade_name || '',
+    fiscalCuit: row.fiscal_cuit || '',
+    fiscalTaxCondition: row.fiscal_tax_condition || 'Responsable Inscripto',
+    fiscalPosNumber: row.fiscal_pos_number || '',
+    fiscalAddress: row.fiscal_address || '',
   };
 }
 
@@ -128,6 +137,15 @@ export const centersService = {
     managerName?: string;
     isDefault?: boolean;
     active?: boolean;
+    concessionType?: ConcessionType;
+    royaltyPercent?: number;
+    inheritsFiscalFromOrg?: boolean;
+    fiscalLegalName?: string;
+    fiscalTradeName?: string;
+    fiscalCuit?: string;
+    fiscalTaxCondition?: string;
+    fiscalPosNumber?: string;
+    fiscalAddress?: string;
   }): Promise<{ data: Center | null; error?: string }> {
     try {
       const cleanName = center.name.trim();
@@ -143,7 +161,7 @@ export const centersService = {
           .eq('organization_id', center.organizationId);
       }
 
-      const payload = {
+      const basePayload = {
         organization_id: center.organizationId,
         code: cleanCode,
         name: cleanName,
@@ -154,12 +172,34 @@ export const centersService = {
         active: center.active ?? true,
       };
 
-      const isExisting = Boolean(center.id && UUID_REGEX.test(center.id));
-      const query = isExisting
-        ? supabase.from('centers').update(payload).eq('id', center.id!).select('*').single()
-        : supabase.from('centers').insert(payload).select('*').single();
+      const extendedPayload = {
+        ...basePayload,
+        concession_type: center.concessionType || 'Propia',
+        royalty_percent: Number(center.royaltyPercent) || 0,
+        inherits_fiscal_from_org: center.inheritsFiscalFromOrg ?? true,
+        fiscal_legal_name: center.fiscalLegalName?.trim() || null,
+        fiscal_trade_name: center.fiscalTradeName?.trim() || null,
+        fiscal_cuit: center.fiscalCuit?.trim() || null,
+        fiscal_tax_condition: center.fiscalTaxCondition?.trim() || 'Responsable Inscripto',
+        fiscal_pos_number: center.fiscalPosNumber?.trim() || null,
+        fiscal_address: center.fiscalAddress?.trim() || null,
+      };
 
-      const { data, error } = await query;
+      const isExisting = Boolean(center.id && UUID_REGEX.test(center.id));
+      let { data, error } = isExisting
+        ? await supabase.from('centers').update(extendedPayload).eq('id', center.id!).select('*').single()
+        : await supabase.from('centers').insert(extendedPayload).select('*').single();
+
+      // Respaldo elegante si la migración SQL de campos fiscales aún no fue ejecutada
+      if (error && (error.code === '42703' || error.message?.includes('column'))) {
+        console.warn('Columnas fiscales de centers aún no migradas, guardando campos base:', error.message);
+        const fallback = isExisting
+          ? await supabase.from('centers').update(basePayload).eq('id', center.id!).select('*').single()
+          : await supabase.from('centers').insert(basePayload).select('*').single();
+        data = fallback.data;
+        error = fallback.error;
+      }
+
       if (error) {
         if (error.code === '23505') {
           return { data: null, error: 'Ya existe una concesión con ese código o nombre.' };

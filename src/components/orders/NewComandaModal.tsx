@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
-import { X, Utensils, MapPin, User, ArrowRight, CheckCircle2, AlertCircle, ShoppingBag, Truck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  X,
+  Utensils,
+  User,
+  CheckCircle2,
+  AlertCircle,
+  ShoppingBag,
+  Truck,
+  Users,
+  Edit,
+  ChevronDown,
+} from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, SelectInput, TextInput } from '../ui/Form';
+import { centerCarouselItem } from '../../lib/carouselScroll';
 import { SaleTypeConfig, RestaurantTableConfig, Client, SaleOrder } from '../../types';
 
 interface NewComandaModalProps {
@@ -22,6 +34,17 @@ interface NewComandaModalProps {
   }) => void;
 }
 
+const extractDigits = (val?: string): number | null => {
+  if (!val) return null;
+  const m = val.match(/\d+/);
+  return m ? parseInt(m[0], 10) : null;
+};
+
+const getTableSortNumber = (table: RestaurantTableConfig): number => {
+  const num = extractDigits(table.number) ?? extractDigits(table.name) ?? extractDigits(table.id);
+  return num !== null ? num : Number.MAX_SAFE_INTEGER;
+};
+
 export const NewComandaModal: React.FC<NewComandaModalProps> = ({
   saleTypes = [],
   tables = [],
@@ -32,17 +55,79 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
   onConfirmCreate,
 }) => {
   const safeClients = clients || [];
-  const activeSaleTypes = (saleTypes || []).filter((st) => st && st.active);
-  const activeTables = (tables || []).filter((t) => t && t.active);
+  const activeSaleTypes = useMemo(
+    () => (saleTypes || []).filter((st) => st && st.active),
+    [saleTypes]
+  );
+  const activeTables = useMemo(
+    () =>
+      (tables || [])
+        .filter((t) => t && t.active)
+        .slice()
+        .sort((a, b) => {
+          const numA = getTableSortNumber(a);
+          const numB = getTableSortNumber(b);
+          if (numA !== numB) return numA - numB;
+          return (a.name || a.number || '').localeCompare(b.name || b.number || '', 'es', {
+            numeric: true,
+            sensitivity: 'base',
+          });
+        }),
+    [tables]
+  );
 
-  const [step, setStep] = useState<1 | 2>(1);
+  // Preseleccionar Salón por defecto si existe (flujo más frecuente del mozo)
+  const defaultSaleType =
+    activeSaleTypes.find((st) => st.requiresTable || st.isSalonSale) || activeSaleTypes[0];
 
-  // Selected Sale Type
-  const [selectedSaleTypeId, setSelectedSaleTypeId] = useState<string>(activeSaleTypes[0]?.id || '');
-  const selectedSaleType = activeSaleTypes.find((st) => st.id === selectedSaleTypeId) || activeSaleTypes[0];
+  const [selectedSaleTypeId, setSelectedSaleTypeId] = useState<string>(defaultSaleType?.id || '');
+  const selectedSaleType =
+    activeSaleTypes.find((st) => st.id === selectedSaleTypeId) || activeSaleTypes[0];
 
-  // Step 2 Form States
-  const [tableId, setTableId] = useState<string>(activeTables[0]?.id || '');
+  const [sectorFilter, setSectorFilter] = useState<string>('Todos');
+  const [showSalonClientPicker, setShowSalonClientPicker] = useState<boolean>(false);
+  const sectorsContainerRef = React.useRef<HTMLDivElement>(null);
+  const isDraggingSectorsRef = React.useRef<boolean>(false);
+  const dragStartXRef = React.useRef<number>(0);
+  const dragStartScrollLeftRef = React.useRef<number>(0);
+  const hasDraggedSectorsRef = React.useRef<boolean>(false);
+  const [isDraggingSectors, setIsDraggingSectors] = useState<boolean>(false);
+
+  // Comprobar si una mesa ya tiene una comanda activa en curso
+  const findExistingOrderForTable = useMemo(() => {
+    const openOrders = (existingOrders || []).filter(
+      (o) => o && o.status !== 'Facturado' && o.status !== 'Cancelado'
+    );
+
+    return (table: RestaurantTableConfig): SaleOrder | undefined => {
+      const tableDigits =
+        extractDigits(table.number) ?? extractDigits(table.name) ?? extractDigits(table.id);
+
+      return openOrders.find((o) => {
+        if (o.tableId && o.tableId === table.id) return true;
+        if (
+          o.tableName &&
+          table.name &&
+          o.tableName.toLowerCase().trim() === table.name.toLowerCase().trim()
+        ) {
+          return true;
+        }
+        const orderDigits = extractDigits(o.tableName) ?? extractDigits(o.tableId);
+        if (orderDigits !== null && tableDigits !== null && orderDigits === tableDigits) {
+          return true;
+        }
+        return false;
+      });
+    };
+  }, [existingOrders]);
+
+  // Primera mesa libre por defecto (o primera mesa si todas están ocupadas)
+  const firstFreeTable = useMemo(
+    () => activeTables.find((t) => !findExistingOrderForTable(t)) || activeTables[0],
+    [activeTables, findExistingOrderForTable]
+  );
+
+  const [tableId, setTableId] = useState<string>(firstFreeTable?.id || '');
   const [clientId, setClientId] = useState<string>(safeClients[0]?.id || '');
   const [deliveryAddress, setDeliveryAddress] = useState<string>('');
   const [error, setError] = useState<string>('');
@@ -50,72 +135,111 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
   const selectedTable = activeTables.find((t) => t.id === tableId);
   const selectedClient = safeClients.find((c) => c.id === clientId) || safeClients[0];
 
-  // Función robusta para comprobar si una orden pertenece a la mesa seleccionada
-  const isOrderMatchingSelectedTable = (o: SaleOrder) => {
-    if (!o || o.status === 'Facturado' || o.status === 'Cancelado') return false;
-
-    // 1. Coincidencia directa por ID de mesa
-    if (o.tableId && (o.tableId === tableId || (selectedTable && o.tableId === selectedTable.id))) {
-      return true;
-    }
-
-    if (!selectedTable) return false;
-
-    // 2. Coincidencia por nombre completo de mesa (case insensitive)
-    if (o.tableName && selectedTable.name) {
-      if (o.tableName.toLowerCase().trim() === selectedTable.name.toLowerCase().trim()) {
-        return true;
-      }
-    }
-
-    // 3. Extracción de dígitos de número de mesa (ej: "Mesa 01", "1", "01", "TBL-01")
-    const extractDigits = (val?: string) => {
-      if (!val) return null;
-      const m = val.match(/\d+/);
-      return m ? parseInt(m[0], 10) : null;
-    };
-
-    const orderDigits = extractDigits(o.tableName) ?? extractDigits(o.tableId);
-    const tableDigits = extractDigits(selectedTable.number) ?? extractDigits(selectedTable.name) ?? extractDigits(selectedTable.id);
-
-    if (orderDigits !== null && tableDigits !== null && orderDigits === tableDigits) {
-      return true;
-    }
-
-    return false;
-  };
-
-  // Detectar si la mesa seleccionada ya tiene una comanda activa en curso
   const existingTableOrder =
     selectedSaleType?.requiresTable && selectedTable
-      ? (existingOrders || []).find((o) => isOrderMatchingSelectedTable(o))
+      ? findExistingOrderForTable(selectedTable)
       : undefined;
 
   const isDelivery = Boolean(
     selectedSaleType?.name?.toLowerCase().includes('delivery') ||
-    selectedSaleType?.id === 'st-002'
+      selectedSaleType?.id === 'st-002'
   );
+
+  // Sectores disponibles para filtro rápido de mesas
+  const sectors = useMemo(() => {
+    const set = new Set<string>();
+    activeTables.forEach((t) => {
+      const label = (t.siteName || '').trim();
+      if (label) set.add(label);
+    });
+    return set.size > 1 ? ['Todos', ...Array.from(set)] : [];
+  }, [activeTables]);
+
+  const visibleTables = useMemo(() => {
+    if (sectorFilter === 'Todos') return activeTables;
+    return activeTables.filter((t) => (t.siteName || '').trim() === sectorFilter);
+  }, [activeTables, sectorFilter]);
 
   // Auto-cargar dirección del cliente al seleccionar canal Delivery o cambiar de cliente
   React.useEffect(() => {
     if (isDelivery && selectedClient) {
       setDeliveryAddress(selectedClient.address || '');
     }
-  }, [clientId, isDelivery, selectedSaleTypeId]);
+  }, [clientId, isDelivery, selectedSaleTypeId, selectedClient]);
 
-  // Auto-seleccionar primera mesa si no hay ninguna seleccionada
+  // Scroll horizontal con rueda del mouse y arrastre (clic sostenido) en el carrusel de sectores
   React.useEffect(() => {
-    if (activeTables.length > 0 && (!tableId || !activeTables.some((t) => t.id === tableId))) {
-      setTableId(activeTables[0].id);
-    }
-  }, [activeTables, tableId]);
+    const el = sectorsContainerRef.current;
+    if (!el) return;
 
-  const handleNextStep = () => {
-    if (!selectedSaleType) return;
-    setStep(2);
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+
+    const handleWindowMouseMove = (e: MouseEvent) => {
+      if (!isDraggingSectorsRef.current) return;
+      const dx = e.clientX - dragStartXRef.current;
+      if (Math.abs(dx) > 4) {
+        hasDraggedSectorsRef.current = true;
+      }
+      if (hasDraggedSectorsRef.current) {
+        e.preventDefault();
+        el.scrollLeft = dragStartScrollLeftRef.current - dx;
+      }
+    };
+
+    const handleWindowMouseUp = () => {
+      if (!isDraggingSectorsRef.current) return;
+      isDraggingSectorsRef.current = false;
+      el.style.scrollBehavior = '';
+      setIsDraggingSectors(false);
+      // Limpiar flag tras el evento click que se dispara inmediatamente después del mouseup
+      setTimeout(() => {
+        hasDraggedSectorsRef.current = false;
+      }, 0);
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('mousemove', handleWindowMouseMove);
+    window.addEventListener('mouseup', handleWindowMouseUp);
+
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+    };
+  }, [sectors.length, selectedSaleType?.requiresTable]);
+
+  const handleSectorsMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = sectorsContainerRef.current;
+    if (!el || e.button !== 0) return;
+    isDraggingSectorsRef.current = true;
+    hasDraggedSectorsRef.current = false;
+    dragStartXRef.current = e.clientX;
+    dragStartScrollLeftRef.current = el.scrollLeft;
+    el.style.scrollBehavior = 'auto';
+    setIsDraggingSectors(true);
   };
 
-  const handleSubmit = () => {
+  // Mantener selección válida de mesa dentro del sector visible
+  React.useEffect(() => {
+    if (visibleTables.length === 0) return;
+    if (!tableId || !visibleTables.some((t) => t.id === tableId)) {
+      const nextFreeInSector =
+        visibleTables.find((t) => !findExistingOrderForTable(t)) || visibleTables[0];
+      setTableId(nextFreeInSector.id);
+    }
+  }, [visibleTables, tableId, findExistingOrderForTable]);
+
+  const formatTableLabel = (table: RestaurantTableConfig) =>
+    table.name ||
+    (table.number.toLowerCase().startsWith('mesa') ? table.number : `Mesa ${table.number}`);
+
+  const createOrderForTable = (targetTable?: RestaurantTableConfig) => {
     setError('');
 
     if (!selectedSaleType) {
@@ -123,44 +247,63 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
       return;
     }
 
-    // Validation: Mesa required for Salon sale
-    if (selectedSaleType.requiresTable && (!tableId || !tableId.trim())) {
+    const effectiveTable = targetTable || selectedTable;
+
+    if (selectedSaleType.requiresTable && !effectiveTable) {
       setError(`El canal "${selectedSaleType.name}" requiere la asignación obligatoria de una mesa.`);
       return;
     }
 
-    // Validation: Client required for Delivery sale
     if (selectedSaleType.requiresClient && (!clientId || !clientId.trim())) {
       setError(`El canal "${selectedSaleType.name}" requiere la selección obligatoria de un cliente.`);
       return;
     }
 
-    // Validation: Dirección obligatoria para Delivery
     if (isDelivery && (!deliveryAddress || !deliveryAddress.trim())) {
-      setError('Para comandas de tipo Delivery, la dirección de entrega es obligatoria. Por favor ingrésela.');
+      setError('Para comandas de tipo Delivery, la dirección de entrega es obligatoria.');
       return;
     }
 
-    const formattedTableName = selectedSaleType.requiresTable && selectedTable
-      ? (selectedTable.name || `${selectedTable.number.toLowerCase().startsWith('mesa') ? selectedTable.number : `Mesa ${selectedTable.number}`} (${selectedTable.siteName || 'Salón'})`)
-      : selectedSaleType.requiresTable
-      ? 'Mesa 01'
-      : undefined;
+    const formattedTableName =
+      selectedSaleType.requiresTable && effectiveTable
+        ? effectiveTable.name ||
+          `${
+            effectiveTable.number.toLowerCase().startsWith('mesa')
+              ? effectiveTable.number
+              : `Mesa ${effectiveTable.number}`
+          } (${effectiveTable.siteName || 'Salón'})`
+        : selectedSaleType.requiresTable
+        ? 'Mesa 01'
+        : undefined;
 
     onConfirmCreate({
       saleTypeId: selectedSaleType.id,
       saleTypeName: selectedSaleType.name,
       clientId: selectedClient ? selectedClient.id : 'cli-001',
       clientName: selectedClient ? selectedClient.name : 'Consumidor Final',
-      tableId: selectedSaleType.requiresTable ? selectedTable?.id : undefined,
+      tableId: selectedSaleType.requiresTable ? effectiveTable?.id : undefined,
       tableName: formattedTableName,
       deliveryAddress: isDelivery ? deliveryAddress.trim() : undefined,
     });
   };
 
+  const handleSubmit = () => {
+    if (existingTableOrder && onSelectExistingOrder) {
+      onSelectExistingOrder(existingTableOrder);
+      return;
+    }
+    createOrderForTable();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-4 animate-fade-in">
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-hidden flex flex-col border border-slate-200">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/70 backdrop-blur-xs sm:p-4 animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-xl w-full max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shadow-md shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -169,10 +312,10 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
-                Paso {step} de 2
+                Apertura Rápida
               </span>
               <h2 className="text-base sm:text-lg font-black tracking-tight leading-tight truncate">
-                {step === 1 ? 'Apertura de Nueva Comanda' : `Asignar Datos (${selectedSaleType?.name || 'Venta'})`}
+                Nueva Comanda
               </h2>
             </div>
           </div>
@@ -180,13 +323,54 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+            aria-label="Cerrar"
           >
             <X className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
         </div>
 
+        {/* Selector rápido de modalidad (1 solo paso) */}
+        <div className="px-4 sm:px-6 pt-3.5 pb-3 bg-slate-50 border-b border-slate-200 shrink-0">
+          <div
+            className={`grid gap-2 ${
+              activeSaleTypes.length === 4
+                ? 'grid-cols-2 sm:grid-cols-4'
+                : activeSaleTypes.length === 2
+                ? 'grid-cols-2'
+                : 'grid-cols-3'
+            }`}
+          >
+            {activeSaleTypes.map((st) => {
+              const isSelected = selectedSaleType?.id === st.id;
+              const Icon = st.isSalonSale
+                ? Utensils
+                : st.name.toLowerCase().includes('delivery')
+                ? Truck
+                : ShoppingBag;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSaleTypeId(st.id);
+                    setError('');
+                  }}
+                  className={`py-2.5 px-2.5 rounded-2xl border text-center flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    isSelected
+                      ? 'border-amber-500 bg-amber-500 text-slate-950 font-black shadow-xs'
+                      : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700 font-bold'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="text-xs leading-tight truncate max-w-full">{st.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4">
           {error && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -194,96 +378,178 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
             </div>
           )}
 
-          {step === 1 ? (
-            /* PASO 1: SELECCIONAR TIPO DE VENTA */
-            <div className="space-y-4">
-              <p className="text-xs text-slate-600 font-medium">
-                Paso 1: Seleccione la modalidad comercial para la nueva comanda:
-              </p>
-
-              <div className="grid grid-cols-1 gap-3">
-                {activeSaleTypes.map((st) => {
-                  const isSelected = selectedSaleTypeId === st.id;
-                  const Icon = st.isSalonSale ? Utensils : st.name.toLowerCase().includes('delivery') ? Truck : ShoppingBag;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setSelectedSaleTypeId(st.id)}
-                      className={`p-3.5 sm:p-4 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-amber-500 bg-amber-50 shadow-sm text-slate-950 font-black'
-                          : 'border-slate-200 bg-white hover:border-slate-300 text-slate-800 font-bold'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isSelected ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-100 text-slate-600'}`}>
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-black truncate">{st.name}</p>
-                          <p className="text-[11px] text-slate-500 font-medium">
-                            {st.requiresTable ? 'Requiere Mesa' : st.requiresClient ? 'Requiere Cliente' : 'Carga Rápida'}
-                          </p>
-                        </div>
-                      </div>
-                      {isSelected && <CheckCircle2 className="w-5 h-5 text-amber-600 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            /* PASO 2: ASIGNAR MESA / CLIENTE SEGÚN TIPO */
-            <div className="space-y-4">
-              {selectedSaleType?.requiresTable && (
-                <FormField label="Seleccionar Mesa en Salón" required>
-                  <SelectInput
-                    value={tableId}
-                    onChange={(e) => setTableId(e.target.value)}
-                    options={activeTables.map((t) => {
-                      const displayLabel = t.name
-                        ? `${t.name} (Capacidad: ${t.capacity} pax)`
-                        : `${t.number.toLowerCase().startsWith('mesa') ? t.number : `Mesa ${t.number}`} — ${t.siteName || 'Salón'} (Cap: ${t.capacity} pax)`;
-                      return {
-                        value: t.id,
-                        label: displayLabel,
-                      };
-                    })}
-                  />
-                </FormField>
-              )}
-
-              {/* Detección de Comanda Activa para la Mesa */}
-              {existingTableOrder && (
-                <div className="p-4 rounded-2xl bg-amber-500/10 border-2 border-amber-500/40 text-slate-800 space-y-3">
-                  <div className="flex items-start space-x-2.5">
-                    <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="text-xs font-black text-amber-950">
-                        ¡{selectedTable?.name || `Mesa ${selectedTable?.number || ''}`} ya tiene la Comanda #{String(existingTableOrder.orderNumber).padStart(4, '0')} activa!
-                      </p>
-                      <p className="text-[11px] text-slate-600 font-medium mt-0.5">
-                        Estado: <span className="font-bold text-amber-800 uppercase">{existingTableOrder.kitchenStatus || existingTableOrder.status}</span> ({existingTableOrder.items.length} {existingTableOrder.items.length === 1 ? 'ítem cargado' : 'ítems cargados'}).
-                        Si deseas agregar productos a esta misma mesa, presiona el botón para sumarlos a la orden en curso.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center space-x-2 pt-1">
-                    {onSelectExistingOrder && (
+          {selectedSaleType?.requiresTable ? (
+            /* GRILLA VISUAL DE MESAS (Salón) */
+            <div className="space-y-3.5">
+              {/* Filtro de sectores: carrusel horizontal escroleable (arrastre, rueda y dedo) sin barra de scroll */}
+              {sectors.length > 0 && (
+                <div
+                  ref={sectorsContainerRef}
+                  onMouseDown={handleSectorsMouseDown}
+                  className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x select-none pb-0.5 ${
+                    isDraggingSectors ? 'cursor-grabbing' : 'cursor-grab'
+                  }`}
+                >
+                  {sectors.map((sec) => {
+                    const active = sectorFilter === sec;
+                    return (
                       <button
+                        key={sec}
                         type="button"
-                        onClick={() => onSelectExistingOrder(existingTableOrder)}
-                        className="flex-1 py-2 px-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1 shadow-xs transition-all cursor-pointer"
+                        onClick={(e) => {
+                          if (hasDraggedSectorsRef.current) {
+                            e.preventDefault();
+                            return;
+                          }
+                          setSectorFilter(sec);
+                          centerCarouselItem(e.currentTarget);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition ${
+                          isDraggingSectors ? 'cursor-grabbing' : 'cursor-pointer'
+                        } ${
+                          active
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
                       >
-                        <span>✏️ Agregar productos a Comanda #{String(existingTableOrder.orderNumber).padStart(4, '0')}</span>
+                        {sec}
                       </button>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
               )}
 
+              {/* Leyenda compacta */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    Libre
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    Ocupada (abre comanda)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSalonClientPicker((v) => !v)}
+                  className="inline-flex items-center gap-1 text-slate-700 hover:text-amber-700 font-extrabold cursor-pointer"
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span className="truncate max-w-[140px]">
+                    {selectedClient?.name || 'Consumidor Final'}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      showSalonClientPicker ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Selector opcional de cliente para Salón */}
+              {showSalonClientPicker && (
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                  <FormField label="Asociar Cliente (opcional)">
+                    <SelectInput
+                      value={clientId}
+                      onChange={(e) => setClientId(e.target.value)}
+                      options={safeClients.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                      }))}
+                    />
+                  </FormField>
+                </div>
+              )}
+
+              {/* Grilla táctil de mesas */}
+              {visibleTables.length === 0 ? (
+                <div className="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-500">
+                  No hay mesas activas configuradas en este sector.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {visibleTables.map((t) => {
+                    const activeOrderForTable = findExistingOrderForTable(t);
+                    const isOccupied = Boolean(activeOrderForTable);
+                    const isSelected = tableId === t.id;
+                    const label = formatTableLabel(t);
+
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          if (isOccupied && activeOrderForTable && onSelectExistingOrder) {
+                            onSelectExistingOrder(activeOrderForTable);
+                            return;
+                          }
+                          setTableId(t.id);
+                          setError('');
+                        }}
+                        onDoubleClick={() => {
+                          if (!isOccupied) {
+                            createOrderForTable(t);
+                          }
+                        }}
+                        className={`relative p-3 rounded-2xl border-2 text-left transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-2 ${
+                          isOccupied
+                            ? 'bg-amber-50/90 border-amber-400 hover:bg-amber-100/80 text-amber-950'
+                            : isSelected
+                            ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200 text-slate-950 shadow-sm'
+                            : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/30 text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="font-black text-sm leading-tight truncate">{label}</span>
+                          {isOccupied ? (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[9px] font-black uppercase shrink-0">
+                              #{String(activeOrderForTable!.orderNumber).padStart(4, '0')}
+                            </span>
+                          ) : isSelected ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          ) : (
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 mt-1 shrink-0" />
+                          )}
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                            <span className="truncate">{t.siteName || 'Salón'}</span>
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <Users className="w-3 h-3" />
+                              {t.capacity}
+                            </span>
+                          </div>
+
+                          {isOccupied && activeOrderForTable ? (
+                            <div className="pt-1 border-t border-amber-200/80 flex items-center justify-between text-[10px] font-black text-amber-800">
+                              <span>
+                                {activeOrderForTable.items.length}{' '}
+                                {activeOrderForTable.items.length === 1 ? 'ítem' : 'ítems'}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 text-amber-900">
+                                <Edit className="w-3 h-3" />
+                                Editar
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="pt-1 border-t border-slate-100 text-[10px] font-extrabold text-emerald-700">
+                              {isSelected ? '✓ Seleccionada' : 'Disponible'}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* TAKE AWAY / DELIVERY */
+            <div className="space-y-4">
               <FormField label="Asociar Cliente" required={selectedSaleType?.requiresClient}>
                 <SelectInput
                   value={clientId}
@@ -304,7 +570,7 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
                     required
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    * Se precarga la dirección habitual del cliente. Puede editarla para este pedido puntual sin alterar su ficha general.
+                    * Se precarga la dirección habitual del cliente. Podés editarla para este pedido sin alterar su ficha.
                   </p>
                 </FormField>
               )}
@@ -314,19 +580,29 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
 
         {/* Footer */}
         <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={step === 2 ? () => setStep(1) : onClose} className="shrink-0">
-            {step === 2 ? 'Atrás' : 'Cancelar'}
+          <Button variant="outline" size="sm" onClick={onClose} className="shrink-0">
+            Cancelar
           </Button>
 
-          {step === 1 ? (
-            <Button variant="primary" size="sm" onClick={handleNextStep} rightIcon={<ArrowRight className="w-4 h-4" />} className="whitespace-nowrap">
-              Continuar al Paso 2
-            </Button>
-          ) : (
-            <Button variant="primary" size="sm" onClick={handleSubmit} leftIcon={<CheckCircle2 className="w-4 h-4" />} className="whitespace-nowrap">
-              Iniciar Comanda
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleSubmit}
+            leftIcon={
+              existingTableOrder ? (
+                <Edit className="w-4 h-4" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )
+            }
+            className="whitespace-nowrap flex-1 sm:flex-none justify-center"
+          >
+            {existingTableOrder
+              ? `Editar Comanda #${String(existingTableOrder.orderNumber).padStart(4, '0')}`
+              : selectedSaleType?.requiresTable && selectedTable
+              ? `Abrir ${formatTableLabel(selectedTable)}`
+              : 'Iniciar Comanda'}
+          </Button>
         </div>
       </div>
     </div>

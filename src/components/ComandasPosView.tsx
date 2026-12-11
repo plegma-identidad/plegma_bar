@@ -1,38 +1,46 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Utensils,
   Plus,
+  Minus,
   Sliders,
-  Clock,
   Search,
-  Coffee,
   ShoppingBag,
   DollarSign,
-  CheckCircle2,
-  AlertCircle,
   Eye,
   Edit,
   Trash2,
   Printer,
   ChevronLeft,
   ChevronRight,
-  Filter,
   User,
-  Tag,
   Truck,
   Check,
   MessageSquare,
   Save,
   Receipt,
-  MapPin,
   Pizza,
   Flame,
+  X,
+  ArrowLeft,
+  Send,
 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { TextInput } from './ui/Form';
+import { ConfirmModal } from './ui/ConfirmModal';
 import { useApp } from '../context/AppContext';
+import { useCenters } from '../context/CenterContext';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { centerCarouselItem } from '../lib/carouselScroll';
-import { SaleOrder, SaleOrderItem, OrderStatus, Combo, RestaurantTableConfig } from '../types';
+import { centerPricingService } from '../services/centerPricingService';
+import {
+  SaleOrder,
+  SaleOrderItem,
+  OrderStatus,
+  Combo,
+  RestaurantTableConfig,
+  CenterProductOverride,
+} from '../types';
 import { SALE_PRODUCT_CATALOG, SaleProductCatalogItem } from '../data/ordersData';
 import { ComandasConfigModal } from './salesConfig/ComandasConfigModal';
 import { ProductConfiguratorModal } from './orders/ProductConfiguratorModal';
@@ -45,7 +53,11 @@ import { SaleTicketModal } from './orders/SaleTicketModal';
 import { PizzaSplitModal } from './orders/PizzaSplitModal';
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    minimumFractionDigits: 0,
+  }).format(n);
 
 // Helper to calculate elapsed time in minutes from T1
 const getElapsedMinutes = (createdAt: string): number => {
@@ -56,32 +68,65 @@ const getElapsedMinutes = (createdAt: string): number => {
 };
 
 // Semáforo Badge Component (Estilo UI PLEGMA)
-const SemaforoBadge: React.FC<{ elapsedMin: number; status: OrderStatus }> = ({ elapsedMin, status }) => {
+const SemaforoBadge: React.FC<{ elapsedMin: number; status: OrderStatus }> = ({
+  elapsedMin,
+  status,
+}) => {
   if (status === 'Cerrado' || status === 'Facturado') {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">Cerrada</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+        Cerrada
+      </span>
+    );
   }
   if (status === 'En preparación' || status === 'En Cocina') {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white shadow-xs shrink-0 flex items-center gap-1">⏱️ En Preparación</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white shadow-xs shrink-0 flex items-center gap-1">
+        ⏱️ En Preparación
+      </span>
+    );
   }
   if (status === 'Listo') {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-300 shrink-0">🔵 Lista</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-300 shrink-0">
+        🔵 Lista
+      </span>
+    );
   }
   if (status === 'Entregado') {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 border border-orange-300 shrink-0">🟠 Entregada</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 border border-orange-300 shrink-0">
+        🟠 Entregada
+      </span>
+    );
   }
   const displayMin = elapsedMin > 999 ? `+999` : `${elapsedMin}`;
   if (elapsedMin <= 15) {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">🟢 {displayMin} min</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+        🟢 {displayMin} min
+      </span>
+    );
   }
   if (elapsedMin <= 20) {
-    return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 font-bold shrink-0">🟡 {displayMin} min</span>;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+        🟡 {displayMin} min
+      </span>
+    );
   }
-  return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-xs animate-pulse shrink-0">🔴 {displayMin} min</span>;
+  return (
+    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-xs animate-pulse shrink-0">
+      🔴 {displayMin} min
+    </span>
+  );
 };
 
 interface ComandasPosViewProps {
   onNavigateToKds?: () => void;
 }
+
+type BandejaFilterType = 'Todas' | 'Listas' | 'Salón' | 'Take Away' | 'Delivery' | 'Demoradas';
 
 export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) {
   const {
@@ -102,7 +147,25 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     showToast,
   } = useApp();
 
-  // Active View Mode: 'bandeja' (Pantalla 1) or 'edicion' (Pantalla 3 Columnas)
+  const isMobile = useIsMobile(768);
+  const { activeCenterId } = useCenters();
+  const [centerOverrides, setCenterOverrides] = useState<CenterProductOverride[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!activeCenterId || activeCenterId === 'ALL') {
+      setCenterOverrides([]);
+      return;
+    }
+    centerPricingService.getOverridesForCenter(activeCenterId).then((rows) => {
+      if (mounted) setCenterOverrides(rows);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeCenterId]);
+
+  // Active View Mode: 'bandeja' or 'edicion'
   const [viewMode, setViewMode] = useState<'bandeja' | 'edicion'>('bandeja');
 
   // Active editing order
@@ -111,7 +174,9 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   // Modals state
   const [isNewComandaModalOpen, setIsNewComandaModalOpen] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
-  const [selectedCatalogItem, setSelectedCatalogItem] = useState<SaleProductCatalogItem | null>(null);
+  const [selectedCatalogItem, setSelectedCatalogItem] = useState<SaleProductCatalogItem | null>(
+    null
+  );
   const [selectedComboForComanda, setSelectedComboForComanda] = useState<Combo | null>(null);
   const [isPizzaSplitModalOpen, setIsPizzaSplitModalOpen] = useState(false);
   const [billingOrder, setBillingOrder] = useState<SaleOrder | null>(null);
@@ -119,6 +184,72 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const [ticketOrderPreview, setTicketOrderPreview] = useState<SaleOrder | null>(null);
   const [editingCommentItem, setEditingCommentItem] = useState<SaleOrderItem | null>(null);
   const [isOrderSaved, setIsOrderSaved] = useState<boolean>(true);
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState<boolean>(false);
+  const [lastHighlightedItemId, setLastHighlightedItemId] = useState<string | null>(null);
+
+  // Paginación en Carta / Combos (solo PC; en móvil usamos scroll continuo)
+  const [catalogPage, setCatalogPage] = useState<number>(1);
+  const CATALOG_PAGE_SIZE = 12;
+
+  // Referencias para scroll de categorías e ítems
+  const categoriesContainerRef = useRef<HTMLDivElement>(null);
+  const itemsListEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollCategories = (direction: 'left' | 'right') => {
+    if (categoriesContainerRef.current) {
+      const scrollAmount = direction === 'left' ? -220 : 220;
+      categoriesContainerRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    }
+  };
+
+  // Filtros separados para Bandeja y Carta (evita contaminación cruzada al volver)
+  const [bandejaFilter, setBandejaFilter] = useState<BandejaFilterType>('Todas');
+  const [bandejaSearchQuery, setBandejaSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('Todos');
+  const [catalogSearchQuery, setCatalogSearchQuery] = useState('');
+  const [mobileEditPane, setMobileEditPane] = useState<'comanda' | 'carta'>('carta');
+
+  const flashAddedItem = (itemId: string, scrollIntoView = false) => {
+    setLastHighlightedItemId(itemId);
+    if (scrollIntoView) {
+      setTimeout(() => {
+        itemsListEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+    }
+    setTimeout(() => {
+      setLastHighlightedItemId((current) => (current === itemId ? null : current));
+    }, 900);
+  };
+
+  // Abrir una comanda existente en modo edición (resetea filtros de carta y estado guardado)
+  const openOrderForEdit = (order: SaleOrder, initialPane: 'carta' | 'comanda' = 'carta') => {
+    setActiveOrder(order);
+    setIsOrderSaved(true);
+    setCatalogSearchQuery('');
+    setCategoryFilter('Todos');
+    setCatalogPage(1);
+    setMobileEditPane(initialPane);
+    setViewMode('edicion');
+  };
+
+  // Volver a Bandeja con protección ante cambios sin guardar
+  const handleRequestBackToBandeja = () => {
+    if (!isOrderSaved && activeOrder) {
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    setViewMode('bandeja');
+    setActiveOrder(null);
+    setCatalogSearchQuery('');
+  };
+
+  const handleConfirmDiscardAndExit = () => {
+    setShowUnsavedConfirm(false);
+    setIsOrderSaved(true);
+    setViewMode('bandeja');
+    setActiveOrder(null);
+    setCatalogSearchQuery('');
+  };
 
   // Agregar Pizza Combinada (Mitad y Mitad) a la comanda activa
   const handleConfirmPizzaSplit = (item: SaleOrderItem) => {
@@ -132,82 +263,83 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     };
     setActiveOrder(updatedOrder);
     setIsOrderSaved(false);
-    showToast(`Se agregó ${item.productName} a la comanda. Presione "Guardar" para confirmar.`, 'success');
-  };
-
-  // Paginación en Carta / Combos
-  const [catalogPage, setCatalogPage] = useState<number>(1);
-  const CATALOG_PAGE_SIZE = 12;
-
-  // Referencia y scroll para botones de categorías
-  const categoriesContainerRef = useRef<HTMLDivElement>(null);
-  const scrollCategories = (direction: 'left' | 'right') => {
-    if (categoriesContainerRef.current) {
-      const scrollAmount = direction === 'left' ? -220 : 220;
-      categoriesContainerRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
-    }
+    flashAddedItem(item.id, true);
+    showToast(`Se agregó ${item.productName}. Presione "Guardar" para confirmar.`, 'success');
   };
 
   // Save comment on specific line item
   const handleSaveItemComment = (itemId: string, comment?: string) => {
     if (!activeOrder) return;
-    const updatedItems = activeOrder.items.map((i) => (i.id === itemId ? { ...i, lineComment: comment } : i));
+    const updatedItems = activeOrder.items.map((i) =>
+      i.id === itemId ? { ...i, lineComment: comment } : i
+    );
     const updatedOrder = { ...activeOrder, items: updatedItems };
     setActiveOrder(updatedOrder);
     setIsOrderSaved(false);
     setEditingCommentItem(null);
-    showToast('Comentario de ítem modificado. Presione "Guardar" para confirmar.', 'info');
+    showToast('Comentario de ítem actualizado. Presione "Guardar" para confirmar.', 'info');
   };
 
-  // Filters for Bandeja
-  const [bandejaFilter, setBandejaFilter] = useState<'Todas' | 'Salón' | 'Take Away' | 'Delivery' | 'Demoradas'>('Todas');
-  const [categoryFilter, setCategoryFilter] = useState<string>('Todos');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [mobileEditPane, setMobileEditPane] = useState<'comanda' | 'carta'>('carta');
-
-  // 1-Click vs 2-Click state tracking
-  const [clickTimer, setClickTimer] = useState<NodeJS.Timeout | null>(null);
-
-  // Combined catalog items (Maestro de Productos de Venta + Combos)
+  // Combined catalog items (Maestro de Productos de Venta + Combos) aplicando disponibilidad y precio diferencial por concesión
   const combinedCatalog = useMemo(() => {
-    // 1. Mapear Combos activos desde Ventas > Combos
+    const overrideMap = new Map<string, CenterProductOverride>();
+    centerOverrides.forEach((ov) => {
+      overrideMap.set(`${ov.itemType}::${ov.productId}`, ov);
+    });
+
     const activeCombosAsCatalog: SaleProductCatalogItem[] = (combos || [])
-      .filter((c) => c.active !== false)
-      .map((c) => ({
-        id: c.id,
-        code: c.code || 'CMB',
-        name: c.name,
-        category: 'Combos',
-        unitPrice: Number(c.sellingPrice) || 0,
-        costPrice: Number(c.costPrice) || 0,
-        requiresSideOption: false,
-        isConfigurable: true,
-        imageUrl: c.imageUrl,
-      }));
+      .filter((c) => {
+        if (c.active === false) return false;
+        const ov = overrideMap.get(`combo::${c.id}`);
+        return ov ? ov.isAvailable : true;
+      })
+      .map((c) => {
+        const ov = overrideMap.get(`combo::${c.id}`);
+        const effectivePrice =
+          ov && ov.priceOverride !== null ? ov.priceOverride : Number(c.sellingPrice) || 0;
+        return {
+          id: c.id,
+          code: c.code || 'CMB',
+          name: c.name,
+          category: 'Combos',
+          unitPrice: effectivePrice,
+          costPrice: Number(c.costPrice) || 0,
+          requiresSideOption: false,
+          isConfigurable: true,
+          imageUrl: c.imageUrl,
+        };
+      });
 
-    // 2. Mapear Productos de Venta activos desde Ventas > Productos de Venta / Carta
     const activeSaleProductsAsCatalog: SaleProductCatalogItem[] = (saleProducts || [])
-      .filter((p) => p.active !== false)
-      .map((p) => ({
-        id: p.id,
-        code: p.code || 'PRD',
-        name: p.name,
-        category: p.category || 'General',
-        unitPrice: Number(p.sellingPrice) || 0,
-        costPrice: Number(p.costPrice) || 0,
-        requiresSideOption: false,
-        isConfigurable: false,
-        imageUrl: p.imageUrl,
-      }));
+      .filter((p) => {
+        if (p.active === false) return false;
+        const ov = overrideMap.get(`sale_product::${p.id}`);
+        return ov ? ov.isAvailable : true;
+      })
+      .map((p) => {
+        const ov = overrideMap.get(`sale_product::${p.id}`);
+        const effectivePrice =
+          ov && ov.priceOverride !== null ? ov.priceOverride : Number(p.sellingPrice) || 0;
+        return {
+          id: p.id,
+          code: p.code || 'PRD',
+          name: p.name,
+          category: p.category || 'General',
+          unitPrice: effectivePrice,
+          costPrice: Number(p.costPrice) || 0,
+          requiresSideOption: false,
+          isConfigurable: false,
+          imageUrl: p.imageUrl,
+        };
+      });
 
-    // Fallback si la base de datos no tuviera productos de venta cargados aún
     const baseCatalog =
       activeSaleProductsAsCatalog.length > 0
         ? activeSaleProductsAsCatalog
         : SALE_PRODUCT_CATALOG.filter((item) => item.category !== 'Combos');
 
     return [...activeCombosAsCatalog, ...baseCatalog];
-  }, [combos, saleProducts]);
+  }, [combos, saleProducts, centerOverrides]);
 
   // Unificación de mesas: combina las mesas del maestro de salón / reservas con las mesas operativas
   const availableTables = useMemo<RestaurantTableConfig[]>(() => {
@@ -227,7 +359,9 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       const exists = result.some(
         (e) =>
           e.id === rt.id ||
-          (e.number && rt.number && e.number.toLowerCase().trim() === rt.number.toLowerCase().trim()) ||
+          (e.number &&
+            rt.number &&
+            e.number.toLowerCase().trim() === rt.number.toLowerCase().trim()) ||
           (e.name && rt.name && e.name.toLowerCase().trim() === rt.name.toLowerCase().trim())
       );
       if (!exists) {
@@ -252,18 +386,63 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   }, [combinedCatalog]);
 
   // Active Cash Shift
-  const activeShift = useMemo(() => cashShifts.find((s) => s.status === 'Abierta'), [cashShifts]);
+  const activeShift = useMemo(
+    () => cashShifts.find((s) => s.status === 'Abierta'),
+    [cashShifts]
+  );
+
+  // Todas las comandas activas (no facturadas ni canceladas)
+  const activeBandejaOrders = useMemo(
+    () => saleOrders.filter((o) => o.status !== 'Facturado' && o.status !== 'Cancelado'),
+    [saleOrders]
+  );
+
+  // Contadores rápidos para badges de Bandeja (muy útiles para el mozo)
+  const readyOrdersCount = useMemo(
+    () => activeBandejaOrders.filter((o) => o.status === 'Listo').length,
+    [activeBandejaOrders]
+  );
+
+  const delayedOrdersCount = useMemo(
+    () =>
+      activeBandejaOrders.filter(
+        (o) =>
+          o.status !== 'Listo' &&
+          o.status !== 'Entregado' &&
+          getElapsedMinutes(o.createdAt) > 20
+      ).length,
+    [activeBandejaOrders]
+  );
 
   // Filtered Orders for Bandeja
   const filteredBandejaOrders = useMemo(() => {
-    return saleOrders.filter((o) => {
-      if (o.status === 'Facturado' || o.status === 'Cancelado') return false;
-      if (bandejaFilter === 'Salón' && !o.saleTypeName.toLowerCase().includes('salón') && !o.saleTypeName.toLowerCase().includes('salon')) return false;
-      if (bandejaFilter === 'Take Away' && !o.saleTypeName.toLowerCase().includes('take') && !o.saleTypeName.toLowerCase().includes('retiro')) return false;
-      if (bandejaFilter === 'Delivery' && !o.saleTypeName.toLowerCase().includes('delivery')) return false;
-      if (bandejaFilter === 'Demoradas' && getElapsedMinutes(o.createdAt) <= 20) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+    return activeBandejaOrders.filter((o) => {
+      if (bandejaFilter === 'Listas' && o.status !== 'Listo') return false;
+      if (
+        bandejaFilter === 'Salón' &&
+        !o.saleTypeName.toLowerCase().includes('salón') &&
+        !o.saleTypeName.toLowerCase().includes('salon')
+      ) {
+        return false;
+      }
+      if (
+        bandejaFilter === 'Take Away' &&
+        !o.saleTypeName.toLowerCase().includes('take') &&
+        !o.saleTypeName.toLowerCase().includes('retiro')
+      ) {
+        return false;
+      }
+      if (bandejaFilter === 'Delivery' && !o.saleTypeName.toLowerCase().includes('delivery')) {
+        return false;
+      }
+      if (
+        bandejaFilter === 'Demoradas' &&
+        (o.status === 'Listo' || o.status === 'Entregado' || getElapsedMinutes(o.createdAt) <= 20)
+      ) {
+        return false;
+      }
+      if (bandejaSearchQuery.trim()) {
+        const q = bandejaSearchQuery.toLowerCase();
         const matchesNum = String(o.orderNumber).includes(q);
         const matchesClient = o.clientName.toLowerCase().includes(q);
         const matchesTable = (o.tableName || '').toLowerCase().includes(q);
@@ -272,49 +451,78 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       }
       return true;
     });
-  }, [saleOrders, bandejaFilter, searchQuery]);
+  }, [activeBandejaOrders, bandejaFilter, bandejaSearchQuery]);
 
   // Filtered catalog items for Columna Central
   const filteredCatalog = useMemo(() => {
     return combinedCatalog.filter((item) => {
       if (categoryFilter !== 'Todos' && item.category !== categoryFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q);
+      if (catalogSearchQuery.trim()) {
+        const q = catalogSearchQuery.toLowerCase();
+        return (
+          item.name.toLowerCase().includes(q) ||
+          item.code.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q)
+        );
       }
       return true;
     });
-  }, [combinedCatalog, categoryFilter, searchQuery]);
+  }, [combinedCatalog, categoryFilter, catalogSearchQuery]);
+
+  // Mapa de cantidades cargadas en la comanda activa por productId (para badges y +/- directo en carta)
+  const productQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!activeOrder) return map;
+    activeOrder.items.forEach((item) => {
+      if (!item.productId) return;
+      map.set(item.productId, (map.get(item.productId) || 0) + item.quantity);
+    });
+    return map;
+  }, [activeOrder]);
+
+  // Total de unidades en la comanda activa
+  const totalActiveUnits = useMemo(() => {
+    if (!activeOrder) return 0;
+    return activeOrder.items.reduce((acc, item) => acc + item.quantity, 0);
+  }, [activeOrder]);
 
   // Reseteo automático de página al cambiar filtro de categoría o búsqueda
-  React.useEffect(() => {
+  useEffect(() => {
     setCatalogPage(1);
-  }, [categoryFilter, searchQuery]);
+  }, [categoryFilter, catalogSearchQuery]);
 
   const totalCatalogPages = Math.ceil(filteredCatalog.length / CATALOG_PAGE_SIZE) || 1;
-  const paginatedCatalog = useMemo(() => {
+  const displayedCatalog = useMemo(() => {
+    if (isMobile) return filteredCatalog;
     const start = (catalogPage - 1) * CATALOG_PAGE_SIZE;
     return filteredCatalog.slice(start, start + CATALOG_PAGE_SIZE);
-  }, [filteredCatalog, catalogPage]);
+  }, [filteredCatalog, catalogPage, isMobile]);
 
-  // Handle Card Click (Click en tarjeta = Consulta preview)
+  // Handle Card Click: en móvil entra directo a editar; en PC abre vista previa (que ahora tiene botón Editar)
   const handleOrderCardClick = (order: SaleOrder) => {
-    setComandaOrderPreview(order);
+    if (isMobile) {
+      openOrderForEdit(order, 'comanda');
+    } else {
+      setComandaOrderPreview(order);
+    }
   };
 
-  // Guardar comanda activa explícitamente (Requerimiento 2)
+  // Guardar comanda activa explícitamente y sincronizar con KDS
   const handleSaveActiveOrder = async () => {
     if (!activeOrder) return;
     const res = await updateSaleOrder(activeOrder);
     if (res.success) {
       setIsOrderSaved(true);
-      showToast(`Comanda #${String(activeOrder.orderNumber).padStart(4, '0')} guardada correctamente.`, 'success');
+      showToast(
+        `Comanda #${String(activeOrder.orderNumber).padStart(4, '0')} guardada y sincronizada con cocina.`,
+        'success'
+      );
     } else {
       showToast(res.message, 'danger');
     }
   };
 
-  // Start New Comanda (Guided 2-step modal trigger)
+  // Start New Comanda
   const handleConfirmNewComanda = async (payload: {
     saleTypeId: string;
     saleTypeName: string;
@@ -341,7 +549,11 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     if (res.success && res.order) {
       setIsNewComandaModalOpen(false);
       setActiveOrder(res.order);
-      setIsOrderSaved(false); // Requiere agregar items y presionar Guardar para habilitar Imprimir
+      setIsOrderSaved(false);
+      setCatalogSearchQuery('');
+      setCategoryFilter('Todos');
+      setCatalogPage(1);
+      setMobileEditPane('carta');
       setViewMode('edicion');
       showToast(res.message, 'success');
     } else {
@@ -349,17 +561,22 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     }
   };
 
-  // Add Item to Active Order
+  // Add Item to Active Order (agrupa productos simples idénticos sin comentarios)
   const handleSelectProductFromCatalog = async (prod: SaleProductCatalogItem) => {
     if (!activeOrder) return;
 
-    // Check if item is a Combo (Category 'Combos', or matching id in combos, or prod-combo-01)
-    if (prod.category === 'Combos' || prod.id === 'prod-combo-01' || (combos || []).some((c) => c.id === prod.id)) {
+    if (
+      prod.category === 'Combos' ||
+      prod.id === 'prod-combo-01' ||
+      (combos || []).some((c) => c.id === prod.id)
+    ) {
       const existingCombo = (combos || []).find((c) => c.id === prod.id);
       if (existingCombo) {
-        setSelectedComboForComanda(existingCombo);
+        setSelectedComboForComanda({
+          ...existingCombo,
+          sellingPrice: prod.unitPrice,
+        });
       } else {
-        // Fallback al combo modelo idéntico al requerimiento de la imagen 8
         setSelectedComboForComanda({
           ...DEMO_COMBO_MERIENDA_CLASICO,
           id: prod.id,
@@ -373,8 +590,34 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
 
     if (prod.isConfigurable || prod.requiresSideOption) {
       setSelectedCatalogItem(prod);
+      return;
+    }
+
+    // Buscar si ya existe el mismo producto simple sin comentarios ni opciones para agrupar cantidad
+    const existingSimpleIdx = activeOrder.items.findIndex(
+      (i) =>
+        i.productId === prod.id &&
+        !i.lineComment &&
+        !i.sideOption &&
+        (!i.selectedOptions || i.selectedOptions.length === 0)
+    );
+
+    let updatedItems: SaleOrderItem[];
+    let targetItemId: string;
+    let shouldScroll = false;
+
+    if (existingSimpleIdx >= 0) {
+      updatedItems = activeOrder.items.map((item, idx) => {
+        if (idx !== existingSimpleIdx) return item;
+        const newQty = item.quantity + 1;
+        return {
+          ...item,
+          quantity: newQty,
+          subtotal: item.unitPrice * newQty,
+        };
+      });
+      targetItemId = activeOrder.items[existingSimpleIdx].id;
     } else {
-      // Add simple item directly
       const newItem: SaleOrderItem = {
         id: 'item-' + Date.now() + Math.random(),
         productId: prod.id,
@@ -385,19 +628,46 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         quantity: 1,
         subtotal: prod.unitPrice,
       };
-
-      const updatedItems = [...activeOrder.items, newItem];
-      const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
-
-      const updatedOrder: SaleOrder = {
-        ...activeOrder,
-        items: updatedItems,
-        totalAmount: updatedTotal,
-      };
-
-      setActiveOrder(updatedOrder);
-      setIsOrderSaved(false);
+      updatedItems = [...activeOrder.items, newItem];
+      targetItemId = newItem.id;
+      shouldScroll = true;
     }
+
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    setActiveOrder({
+      ...activeOrder,
+      items: updatedItems,
+      totalAmount: updatedTotal,
+    });
+    setIsOrderSaved(false);
+    flashAddedItem(targetItemId, shouldScroll);
+  };
+
+  // Restar 1 unidad de un producto directamente desde la tarjeta de la carta
+  const handleDecrementProductFromCatalog = (prodId: string) => {
+    if (!activeOrder) return;
+
+    // Priorizar el último ítem simple sin comentarios, o el último que coincida con productId
+    let targetIdx = -1;
+    for (let i = activeOrder.items.length - 1; i >= 0; i--) {
+      const it = activeOrder.items[i];
+      if (it.productId === prodId && !it.lineComment && !it.sideOption) {
+        targetIdx = i;
+        break;
+      }
+    }
+    if (targetIdx < 0) {
+      for (let i = activeOrder.items.length - 1; i >= 0; i--) {
+        if (activeOrder.items[i].productId === prodId) {
+          targetIdx = i;
+          break;
+        }
+      }
+    }
+    if (targetIdx < 0) return;
+
+    const targetItem = activeOrder.items[targetIdx];
+    handleUpdateItemQuantity(targetItem.id, -1);
   };
 
   // Confirm item from ProductConfiguratorModal
@@ -406,33 +676,31 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     const updatedItems = [...activeOrder.items, newItem];
     const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
 
-    const updatedOrder: SaleOrder = {
+    setActiveOrder({
       ...activeOrder,
       items: updatedItems,
       totalAmount: updatedTotal,
-    };
-
-    setActiveOrder(updatedOrder);
+    });
     setIsOrderSaved(false);
     setSelectedCatalogItem(null);
+    flashAddedItem(newItem.id, true);
     showToast(`Ítem "${newItem.productName}" agregado a la comanda`, 'info');
   };
 
-  // Confirm item from ComboComandaModal (Imagen 8)
+  // Confirm item from ComboComandaModal
   const handleConfirmComboItem = async (newItem: SaleOrderItem) => {
     if (!activeOrder) return;
     const updatedItems = [...activeOrder.items, newItem];
     const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
 
-    const updatedOrder: SaleOrder = {
+    setActiveOrder({
       ...activeOrder,
       items: updatedItems,
       totalAmount: updatedTotal,
-    };
-
-    setActiveOrder(updatedOrder);
+    });
     setIsOrderSaved(false);
     setSelectedComboForComanda(null);
+    flashAddedItem(newItem.id, true);
     showToast(`Combo "${newItem.productName}" agregado a la comanda`, 'info');
   };
 
@@ -444,17 +712,14 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         if (item.id === itemId) {
           const newQty = item.quantity + delta;
           if (newQty <= 0) return null;
-          const unitP = item.unitPrice;
-          return { ...item, quantity: newQty, subtotal: unitP * newQty };
+          return { ...item, quantity: newQty, subtotal: item.unitPrice * newQty };
         }
         return item;
       })
       .filter(Boolean) as SaleOrderItem[];
 
     const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
-    const updatedOrder = { ...activeOrder, items: updatedItems, totalAmount: updatedTotal };
-
-    setActiveOrder(updatedOrder);
+    setActiveOrder({ ...activeOrder, items: updatedItems, totalAmount: updatedTotal });
     setIsOrderSaved(false);
   };
 
@@ -463,9 +728,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     if (!activeOrder) return;
     const updatedItems = activeOrder.items.filter((i) => i.id !== itemId);
     const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
-    const updatedOrder = { ...activeOrder, items: updatedItems, totalAmount: updatedTotal };
-
-    setActiveOrder(updatedOrder);
+    setActiveOrder({ ...activeOrder, items: updatedItems, totalAmount: updatedTotal });
     setIsOrderSaved(false);
   };
 
@@ -504,6 +767,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       if (activeOrder?.id === billingOrder.id) {
         setViewMode('bandeja');
         setActiveOrder(null);
+        setIsOrderSaved(true);
       }
     } else {
       showToast(res.message, 'danger');
@@ -512,89 +776,149 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans antialiased text-slate-800 rounded-2xl overflow-hidden">
-      {/* Top Header Banner estilo PLEGMA (100% responsive sin desbordes) */}
-      <header className="bg-slate-900 text-white px-4 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 shadow-lg border-b border-slate-800">
-        <div className="flex items-center justify-between gap-3 min-w-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-md font-black shrink-0">
-              <Utensils className="w-5 h-5 sm:w-6 sm:h-6" />
+      {/* Top Header Banner: completo en PC; minimalista en móvil (sin Caja, Monitor ni Configuración) y oculto al editar en móvil para ganar pantalla */}
+      <header
+        className={`${
+          viewMode === 'edicion' ? 'hidden md:flex' : 'flex'
+        } bg-slate-900 text-white px-3.5 sm:px-6 py-3 md:py-4 flex-row lg:items-center justify-between gap-3 shadow-lg border-b border-slate-800`}
+      >
+        <div className="flex items-center justify-between gap-2.5 min-w-0 flex-1 md:flex-initial">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-md font-black shrink-0">
+              <Utensils className="w-4 h-4 sm:w-6 sm:h-6" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Módulo Ventas</span>
+              <div className="hidden md:flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                  Módulo Ventas
+                </span>
                 <span className="text-slate-600">•</span>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">v2.0 Bistrosoft</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">
+                  v2.0 Bistrosoft
+                </span>
               </div>
-              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white truncate">
-                Función Comandas POS
+              <h1 className="text-base sm:text-xl font-black tracking-tight text-white truncate">
+                {isMobile ? 'Comandas' : 'Función Comandas POS'}
               </h1>
             </div>
           </div>
+
+          {/* Badges compactos en móvil: activas + listas para retirar */}
+          <div className="flex md:hidden items-center gap-1.5 shrink-0">
+            {readyOrdersCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setBandejaFilter('Listas')}
+                className="px-2.5 py-1 rounded-full text-[11px] font-black bg-blue-500 text-white shadow-xs animate-pulse cursor-pointer"
+              >
+                🔵 {readyOrdersCount} {readyOrdersCount === 1 ? 'lista' : 'listas'}
+              </button>
+            )}
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-800 text-amber-300 border border-slate-700">
+              {activeBandejaOrders.length} activas
+            </span>
+          </div>
         </div>
 
-        {/* Action Controls Header: Botón Nueva Comanda destacado + carrusel ordenado de opciones */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto min-w-0">
+        {/* Action Controls Header (Solo PC / Tablet >= md: Caja, Monitor KDS, Configuración y Nueva Comanda) */}
+        <div className="hidden md:flex items-center gap-2 min-w-0">
+          {activeShift && (
+            <div className="flex items-center gap-1.5 bg-slate-800/90 px-3 py-1.5 rounded-xl border border-slate-700 text-xs whitespace-nowrap shrink-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              <span className="font-bold text-slate-300">Caja: {activeShift.shiftNumber}</span>
+            </div>
+          )}
+
+          {onNavigateToKds && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onNavigateToKds}
+              leftIcon={<Flame className="w-4 h-4 text-amber-500 shrink-0" />}
+              className="border-slate-700 bg-slate-800/80 text-amber-300 hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              Monitor Cocina KDS
+            </Button>
+          )}
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setIsConfigOpen(true)}
+            leftIcon={<Sliders className="w-4 h-4 text-amber-400 shrink-0" />}
+            className="whitespace-nowrap shrink-0"
+          >
+            Configuración
+          </Button>
+
           <Button
             variant="primary"
             size="sm"
             onClick={() => setIsNewComandaModalOpen(true)}
             leftIcon={<Plus className="w-4 h-4" />}
-            className="w-full sm:w-auto justify-center whitespace-nowrap shrink-0 sm:order-last"
+            className="whitespace-nowrap shrink-0"
           >
             Nueva Comanda
           </Button>
-
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto pb-0.5 sm:pb-0">
-            {activeShift && (
-              <div className="flex items-center gap-1.5 bg-slate-800/90 px-3 py-1.5 rounded-xl border border-slate-700 text-xs whitespace-nowrap shrink-0">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-                <span className="font-bold text-slate-300">Caja: {activeShift.shiftNumber}</span>
-              </div>
-            )}
-
-            {onNavigateToKds && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onNavigateToKds}
-                leftIcon={<Flame className="w-4 h-4 text-amber-500 shrink-0" />}
-                className="border-slate-700 bg-slate-800/80 text-amber-300 hover:bg-slate-800 whitespace-nowrap shrink-0"
-              >
-                Monitor Cocina KDS
-              </Button>
-            )}
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsConfigOpen(true)}
-              leftIcon={<Sliders className="w-4 h-4 text-amber-400 shrink-0" />}
-              className="whitespace-nowrap shrink-0"
-            >
-              Configuración
-            </Button>
-          </div>
         </div>
       </header>
 
       {/* Main View Switcher */}
       {viewMode === 'bandeja' ? (
-        <div className="flex-1 p-3 sm:p-6 max-w-[1600px] mx-auto w-full space-y-5">
+        <div className="flex-1 p-3 sm:p-6 max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5 pb-28 md:pb-6">
           {/* Bandeja Controls & Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-            <div className="flex items-center justify-between sm:justify-start gap-2.5 min-w-0">
-              <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">
-                Bandeja de Comandas Activas
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
-                {filteredBandejaOrders.length} Comandas
-              </span>
+          <div className="flex flex-col gap-3 bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-slate-200">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="hidden md:flex items-center gap-2.5 min-w-0">
+                <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">
+                  Bandeja de Comandas Activas
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
+                  {filteredBandejaOrders.length} Comandas
+                </span>
+              </div>
+
+              {/* Buscador rápido de mesas / clientes / número */}
+              <div className="relative flex-1 lg:max-w-xs">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={bandejaSearchQuery}
+                  onChange={(e) => setBandejaSearchQuery(e.target.value)}
+                  placeholder="Buscar mesa, cliente o # comanda..."
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400"
+                />
+                {bandejaSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setBandejaSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Instruction legend desktop */}
+              <div className="hidden xl:flex items-center space-x-2 text-xs font-bold text-slate-500 bg-slate-50 px-3.5 py-1.5 rounded-xl border border-slate-200 shrink-0">
+                <Eye className="w-3.5 h-3.5 text-slate-700" />
+                <span>Clic en tarjeta: Vista previa · Botón Editar: Agregar productos</span>
+              </div>
             </div>
 
-            {/* Channel Filters — Carrusel limpio con centrado automático */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth w-full md:w-auto pb-0.5">
-              {(['Todas', 'Salón', 'Take Away', 'Delivery', 'Demoradas'] as const).map((filter) => {
+            {/* Channel & Status Filters */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth w-full pb-0.5">
+              {(
+                ['Todas', 'Listas', 'Salón', 'Take Away', 'Delivery', 'Demoradas'] as BandejaFilterType[]
+              ).map((filter) => {
                 const active = bandejaFilter === filter;
+                const badgeCount =
+                  filter === 'Listas'
+                    ? readyOrdersCount
+                    : filter === 'Demoradas'
+                    ? delayedOrdersCount
+                    : 0;
                 return (
                   <button
                     key={filter}
@@ -603,159 +927,309 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                       setBandejaFilter(filter);
                       centerCarouselItem(e.currentTarget);
                     }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                       active
                         ? 'bg-slate-900 text-white shadow-xs'
+                        : filter === 'Listas' && readyOrdersCount > 0
+                        ? 'bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100'
+                        : filter === 'Demoradas' && delayedOrdersCount > 0
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    {filter}
+                    <span>{filter}</span>
+                    {badgeCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                          active
+                            ? 'bg-amber-400 text-slate-950'
+                            : filter === 'Listas'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-rose-500 text-white'
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
-
-            {/* Instruction legend */}
-            <div className="hidden lg:flex items-center space-x-4 text-xs font-bold text-slate-500 bg-slate-50 px-3.5 py-1.5 rounded-xl border border-slate-200">
-              <span className="flex items-center"><Eye className="w-3.5 h-3.5 mr-1 text-slate-700" /> Clic en tarjeta: Consulta vista previa</span>
-            </div>
           </div>
 
-          {/* Cards Grid con distribución amplia */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-5">
-            {filteredBandejaOrders.map((order) => {
-              const elapsed = getElapsedMinutes(order.createdAt);
-              return (
-                <div
-                  key={order.id}
-                  onClick={() => handleOrderCardClick(order)}
-                  className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between space-y-4 hover:border-amber-400 relative overflow-hidden"
+          {/* Empty state */}
+          {filteredBandejaOrders.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Utensils className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-sm font-black text-slate-800">
+                  No hay comandas para mostrar
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {bandejaSearchQuery || bandejaFilter !== 'Todas'
+                    ? 'Probá limpiar el buscador o cambiar el filtro activo.'
+                    : 'Tocá "Nueva Comanda" para abrir una mesa o pedido.'}
+                </p>
+              </div>
+              {(bandejaSearchQuery || bandejaFilter !== 'Todas') && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setBandejaSearchQuery('');
+                    setBandejaFilter('Todas');
+                  }}
                 >
-                  {/* Card Header Limpio */}
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
-                    <div className="flex items-center space-x-2 min-w-0">
-                      <span className="font-black text-lg text-slate-900 shrink-0">#{String(order.orderNumber).padStart(4, '0')}</span>
-                      <span className="px-2 py-0.5 rounded-lg text-xs font-extrabold bg-slate-100 text-slate-700 border border-slate-200 truncate">
-                        {order.saleTypeName}
+                  Ver todas las comandas
+                </Button>
+              )}
+            </div>
+          ) : (
+            /* Cards Grid */
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+              {filteredBandejaOrders.map((order) => {
+                const elapsed = getElapsedMinutes(order.createdAt);
+                const isReady = order.status === 'Listo';
+                const totalUnits = order.items.reduce((acc, i) => acc + i.quantity, 0);
+                const previewItems = order.items.slice(0, 3);
+                const remainingCount = Math.max(0, order.items.length - previewItems.length);
+
+                return (
+                  <div
+                    key={order.id}
+                    onClick={() => handleOrderCardClick(order)}
+                    className={`bg-white rounded-2xl p-4 sm:p-5 border shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between space-y-3.5 relative overflow-hidden ${
+                      isReady
+                        ? 'border-blue-400 ring-2 ring-blue-100'
+                        : 'border-slate-200 hover:border-amber-400'
+                    }`}
+                  >
+                    {/* Card Header: Mesa/Cliente en primer plano + Semáforo */}
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-2.5 gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-black text-base sm:text-lg text-slate-900 truncate">
+                            {order.tableName || order.clientName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-xs text-slate-500 font-mono">
+                            #{String(order.orderNumber).padStart(4, '0')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200 truncate">
+                            {order.saleTypeName}
+                          </span>
+                          {order.tableName &&
+                            order.clientName &&
+                            order.clientName !== 'Consumidor Final' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 truncate">
+                                <User className="w-3 h-3 shrink-0" />
+                                {order.clientName}
+                              </span>
+                            )}
+                        </div>
+                      </div>
+
+                      <SemaforoBadge elapsedMin={elapsed} status={order.status} />
+                    </div>
+
+                    {/* Body Info + Vista previa de ítems */}
+                    <div className="space-y-2">
+                      {order.deliveryAddress && (
+                        <div className="flex items-center space-x-1.5 text-xs text-indigo-700 font-bold bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-100">
+                          <Truck className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
+                          <span className="truncate" title={order.deliveryAddress}>
+                            {order.deliveryAddress}
+                          </span>
+                        </div>
+                      )}
+
+                      {previewItems.length > 0 ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap gap-1">
+                            {previewItems.map((it) => (
+                              <span
+                                key={it.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-bold text-slate-700 max-w-full"
+                              >
+                                <span className="font-black text-amber-700">{it.quantity}x</span>
+                                <span className="truncate max-w-[160px]">{it.productName}</span>
+                              </span>
+                            ))}
+                            {remainingCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-800">
+                                +{remainingCount} más
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-400 font-bold italic">
+                          Sin productos cargados — tocá para agregar
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Botones de Acción (Cobrar siempre visible en móvil y PC) */}
+                    <div
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2.5 border-t border-slate-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openOrderForEdit(order, 'carta')}
+                        className="py-2.5 sm:py-2 px-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1 shadow-2xs transition-all cursor-pointer"
+                        title="Editar comanda y agregar productos"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>{isMobile ? 'Agregar' : 'Editar'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handlePrintComanda(order)}
+                        className="py-2.5 sm:py-2 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                        title="Enviar / Imprimir comanda de cocina"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Cocina</span>
+                      </button>
+
+                      {isReady ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSaleOrderStatus(order.id, 'Entregado');
+                            showToast(
+                              `Comanda #${order.orderNumber} entregada al cliente 🟠`,
+                              'success'
+                            );
+                          }}
+                          className="py-2.5 sm:py-2 px-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1 shadow-xs transition-all cursor-pointer"
+                          title="Marcar como entregada al comensal"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Entregar</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSaleOrderStatus(order.id, 'Listo');
+                            showToast(
+                              `Comanda #${order.orderNumber} marcada como Lista 🔵`,
+                              'success'
+                            );
+                          }}
+                          className="py-2.5 sm:py-2 px-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                          title="Marcar comanda como lista"
+                        >
+                          <Check className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Lista</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setBillingOrder(order)}
+                        className="py-2.5 sm:py-2 px-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl text-xs font-black flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                        title="Cobrar comanda"
+                      >
+                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Cobrar</span>
+                      </button>
+                    </div>
+
+                    {/* Card Footer Price */}
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-100/70">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        Total ({totalUnits} {totalUnits === 1 ? 'unid.' : 'unid.'})
+                      </span>
+                      <span className="text-base sm:text-lg font-black text-slate-900">
+                        {fmt(order.totalAmount)}
                       </span>
                     </div>
-
-                    <SemaforoBadge elapsedMin={elapsed} status={order.status} />
                   </div>
+                );
+              })}
+            </div>
+          )}
 
-                  {/* Body Info */}
-                  <div className="space-y-1.5 py-1">
-                    <div className="flex items-center space-x-2 text-sm font-black text-slate-900">
-                      <User className="w-4 h-4 text-slate-400 shrink-0" />
-                      <span className="truncate">{order.tableName || order.clientName}</span>
-                    </div>
-                    {order.deliveryAddress && (
-                      <div className="flex items-center space-x-1.5 text-xs text-indigo-700 font-bold bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-100">
-                        <Truck className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
-                        <span className="truncate" title={order.deliveryAddress}>{order.deliveryAddress}</span>
-                      </div>
-                    )}
-                    <p className="text-xs text-slate-500 font-bold">
-                      📦 {order.items.length} {order.items.length === 1 ? 'ítem cargado' : 'ítems cargados'}
-                    </p>
-                  </div>
-
-                  {/* Botones de Acción de la Tarjeta (2x2 en móvil, 4 cols en desktop) */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-3 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => {
-                        setActiveOrder(order);
-                        setViewMode('edicion');
-                      }}
-                      className="py-2 px-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1 shadow-2xs transition-all"
-                      title="Abrir toma de pedido en 3 columnas"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                      <span>Editar</span>
-                    </button>
-
-                    <button
-                      onClick={() => handlePrintComanda(order)}
-                      className="py-2 px-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all"
-                      title="Imprimir comanda de cocina"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-slate-600" />
-                      <span>Cocina</span>
-                    </button>
-
-                    {order.status === 'Listo' ? (
-                      <button
-                        onClick={() => {
-                          updateSaleOrderStatus(order.id, 'Entregado');
-                          showToast(`Comanda #${order.orderNumber} entregada al cliente 🟠`, 'success');
-                        }}
-                        className="py-2 px-1 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded-xl text-xs font-black flex items-center justify-center space-x-1 transition-all"
-                        title="Marcar como entregada al comensal"
-                      >
-                        <Check className="w-3.5 h-3.5 text-orange-600" />
-                        <span>Entregar</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          updateSaleOrderStatus(order.id, 'Listo');
-                          showToast(`Comanda #${order.orderNumber} marcada como Lista 🔵`, 'success');
-                        }}
-                        className="py-2 px-1 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all"
-                        title="Marcar comanda como lista"
-                      >
-                        <Check className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Lista</span>
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => setBillingOrder(order)}
-                      className="py-2 px-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-black flex items-center justify-center space-x-1 transition-all"
-                      title="Cobrar comanda"
-                    >
-                      <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Cobrar</span>
-                    </button>
-                  </div>
-
-                  {/* Card Footer Price */}
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100/70">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Comanda</span>
-                    <span className="text-lg font-black text-slate-900">{fmt(order.totalAmount)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {/* Botón Flotante (FAB) Nueva Comanda para Móvil (al alcance del pulgar) */}
+          <button
+            type="button"
+            onClick={() => setIsNewComandaModalOpen(true)}
+            className="md:hidden fixed bottom-[72px] right-4 z-30 inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-black text-sm shadow-2xl ring-2 ring-amber-300/60 transition cursor-pointer"
+          >
+            <Plus className="w-5 h-5 stroke-[2.5]" />
+            <span>Nueva Comanda</span>
+          </button>
         </div>
       ) : (
-        /* Modo Edición: Switcher táctil en móvil + 2/3 columnas en desktop */
+        /* Modo Edición: Experiencia táctil rápida en móvil + 2 columnas claras en PC */
         <div className="flex-1 flex flex-col md:flex-row md:overflow-hidden md:h-[calc(100vh-73px)]">
-          {/* Mobile Pane Switcher (Comanda vs Carta de Productos) */}
-          <div className="md:hidden p-2.5 bg-white border-b border-slate-200 flex items-center gap-2 sticky top-0 z-20">
-            <button
-              type="button"
-              onClick={() => setMobileEditPane('carta')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-                mobileEditPane === 'carta'
-                  ? 'bg-amber-500 text-slate-950 shadow-xs'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              + Agregar Productos
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileEditPane('comanda')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-                mobileEditPane === 'comanda'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              Ver Comanda ({activeOrder?.items.length || 0})
-            </button>
+          {/* Mobile Sticky Top Header + Pane Switcher (Compacto para mozo) */}
+          <div className="md:hidden bg-slate-900 text-white sticky top-0 z-20 shadow-md">
+            <div className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-slate-800">
+              <button
+                type="button"
+                onClick={handleRequestBackToBandeja}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 text-amber-400 text-xs font-black active:scale-95 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Bandeja</span>
+              </button>
+
+              <div className="min-w-0 text-center flex-1">
+                <p className="text-xs font-black text-white truncate">
+                  {activeOrder?.tableName || activeOrder?.clientName}
+                </p>
+                <p className="text-[10px] font-bold text-slate-400 truncate">
+                  #{activeOrder ? String(activeOrder.orderNumber).padStart(4, '0') : ''} ·{' '}
+                  {activeOrder?.saleTypeName}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => activeOrder && setBillingOrder(activeOrder)}
+                disabled={!activeOrder || activeOrder.items.length === 0}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 disabled:opacity-40 text-xs font-black cursor-pointer shrink-0"
+              >
+                <DollarSign className="w-3.5 h-3.5" />
+                <span>Cobrar</span>
+              </button>
+            </div>
+
+            <div className="p-2 bg-white border-b border-slate-200 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileEditPane('carta')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
+                  mobileEditPane === 'carta'
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                + Carta de Productos
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileEditPane('comanda')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  mobileEditPane === 'comanda'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                <span>Comanda ({totalActiveUnits})</span>
+                {!isOrderSaved && (
+                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* COLUMNA 1 (Izquierda): COMANDA ACTUAL */}
@@ -764,25 +1238,29 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
               mobileEditPane === 'comanda' ? 'flex' : 'hidden md:flex'
             } w-full md:w-96 bg-white border-r border-slate-200 flex-col md:h-full shadow-md z-10`}
           >
-            {/* Header Columna 1 */}
-            <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <div>
+            {/* Header Columna 1 (Desktop) */}
+            <div className="hidden md:flex p-4 border-b border-slate-200 bg-slate-50 items-center justify-between">
+              <div className="min-w-0">
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setViewMode('bandeja')}
+                  onClick={handleRequestBackToBandeja}
                   className="px-0 py-0 text-amber-600 hover:text-amber-700 font-extrabold mb-1"
                 >
                   ← Volver a Bandeja
                 </Button>
-                <h3 className="font-black text-slate-900 text-sm flex items-center gap-1.5">
-                  <span>Comanda #{activeOrder ? String(activeOrder.orderNumber).padStart(4, '0') : ''}</span>
+                <h3 className="font-black text-slate-900 text-sm flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    Comanda #{activeOrder ? String(activeOrder.orderNumber).padStart(4, '0') : ''}
+                  </span>
                   {activeOrder?.tableName && (
-                    <span className="text-xs font-bold text-slate-600">({activeOrder.tableName})</span>
+                    <span className="text-xs font-bold text-slate-600">
+                      ({activeOrder.tableName})
+                    </span>
                   )}
                 </h3>
               </div>
-              <div className="flex flex-col items-end gap-1">
+              <div className="flex flex-col items-end gap-1 shrink-0">
                 <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-amber-100 text-amber-900 border border-amber-200">
                   {activeOrder?.saleTypeName}
                 </span>
@@ -794,7 +1272,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
               </div>
             </div>
 
-            {/* Campo Comentario General de Comanda (Ubicado ARRIBA de donde va poniendo el detalle de artículos) */}
+            {/* Comentario General de Comanda */}
             <div className="p-3 bg-amber-50/70 border-b border-amber-200 space-y-1">
               <label className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center justify-between">
                 <span className="flex items-center">
@@ -807,8 +1285,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                 value={activeOrder?.generalNotes || ''}
                 onChange={(e) => {
                   if (!activeOrder) return;
-                  const updatedOrder = { ...activeOrder, generalNotes: e.target.value };
-                  setActiveOrder(updatedOrder);
+                  setActiveOrder({ ...activeOrder, generalNotes: e.target.value });
                   setIsOrderSaved(false);
                 }}
                 placeholder="Ej: Mesas pegadas, sin cubiertos, marchado urgente..."
@@ -817,109 +1294,162 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
             </div>
 
             {/* Line Items List */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-2.5">
               {activeOrder?.items.length === 0 ? (
-                <div className="text-center py-12 text-slate-400 space-y-2">
+                <div className="text-center py-10 text-slate-400 space-y-2">
                   <ShoppingBag className="w-10 h-10 mx-auto stroke-1 text-slate-300" />
                   <p className="text-xs font-bold text-slate-600">Comanda vacía</p>
-                  <p className="text-[11px]">Selecciona productos de la carta central para agregar.</p>
+                  <p className="text-[11px]">
+                    {isMobile
+                      ? 'Tocá "Carta de Productos" para cargar artículos.'
+                      : 'Hacé clic en "+ Agregar" sobre los productos de la carta a la derecha.'}
+                  </p>
+                  {isMobile && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setMobileEditPane('carta')}
+                      leftIcon={<Plus className="w-4 h-4" />}
+                    >
+                      Ir a la Carta
+                    </Button>
+                  )}
                 </div>
               ) : (
-                activeOrder?.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 shadow-2xs hover:border-amber-400 transition-all cursor-pointer group"
-                    onClick={() => setEditingCommentItem(item)}
-                    title="Haz clic para agregar o modificar comentario en este artículo"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center space-x-1.5">
-                          <p className="font-black text-xs text-slate-900 group-hover:text-amber-700 transition-colors">
-                            {item.productName}
-                          </p>
+                <>
+                  {activeOrder?.items.map((item) => {
+                    const isHighlighted = lastHighlightedItemId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`p-3 rounded-xl border space-y-2 shadow-2xs transition-all cursor-pointer group ${
+                          isHighlighted
+                            ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-200'
+                            : 'border-slate-200 bg-slate-50/70 hover:border-amber-400'
+                        }`}
+                        onClick={() => setEditingCommentItem(item)}
+                        title="Haz clic para agregar o modificar comentario en este artículo"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center space-x-1.5">
+                              <p className="font-black text-xs text-slate-900 group-hover:text-amber-700 transition-colors">
+                                {item.productName}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingCommentItem(item);
+                                }}
+                                className="p-0.5 text-slate-400 hover:text-amber-600 transition-colors cursor-pointer"
+                                title="Editar comentario de ítem"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {item.selectedOptions && item.selectedOptions.length > 0 && (
+                              <div className="text-[11px] text-slate-500 font-medium space-y-0.5 mt-0.5">
+                                {item.selectedOptions.map((opt, idx) => (
+                                  <p key={idx}>
+                                    • {opt.groupName}:{' '}
+                                    <span className="font-bold text-slate-700">
+                                      {opt.optionName}
+                                    </span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {item.lineComment ? (
+                              <p className="text-[11px] text-amber-800 font-extrabold italic mt-1 bg-amber-100/80 px-2 py-0.5 rounded-md inline-block border border-amber-200">
+                                💬 "{item.lineComment}"
+                              </p>
+                            ) : (
+                              <p className="text-[10px] text-slate-400 font-medium mt-1 italic group-hover:text-amber-600">
+                                + Tocá para agregar nota de cocina...
+                              </p>
+                            )}
+                          </div>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setEditingCommentItem(item);
+                              handleRemoveItem(item.id);
                             }}
-                            className="p-0.5 text-slate-400 hover:text-amber-600 transition-colors"
-                            title="Editar comentario de ítem"
+                            className="text-slate-400 hover:text-rose-600 p-1.5 transition-colors ml-1 cursor-pointer"
+                            title="Quitar artículo"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
 
-                        {item.selectedOptions && item.selectedOptions.length > 0 && (
-                          <div className="text-[11px] text-slate-500 font-medium space-y-0.5 mt-0.5">
-                            {item.selectedOptions.map((opt, idx) => (
-                              <p key={idx}>• {opt.groupName}: <span className="font-bold text-slate-700">{opt.optionName}</span></p>
-                            ))}
+                        <div
+                          className="flex items-center justify-between pt-1.5 border-t border-slate-200/60"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center space-x-2 bg-white rounded-xl border border-slate-200 p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateItemQuantity(item.id, -1)}
+                              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <span className="w-6 text-center text-xs font-black">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateItemQuantity(item.id, 1)}
+                              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              +
+                            </button>
                           </div>
-                        )}
-                        {item.lineComment ? (
-                          <p className="text-[11px] text-amber-700 font-extrabold italic mt-1 bg-amber-100/80 px-2 py-0.5 rounded-md inline-block border border-amber-200">
-                            💬 "{item.lineComment}"
-                          </p>
-                        ) : (
-                          <p className="text-[10px] text-slate-400 font-medium mt-1 italic group-hover:text-amber-600">
-                            + Agregar comentario a este artículo...
-                          </p>
-                        )}
+                          <span className="font-black text-xs text-slate-900">
+                            {fmt(item.subtotal)}
+                          </span>
+                        </div>
                       </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveItem(item.id);
-                        }}
-                        className="text-slate-400 hover:text-rose-600 p-1 transition-colors ml-2"
-                        title="Quitar artículo"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    );
+                  })}
 
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center space-x-2 bg-white rounded-lg border border-slate-200 p-0.5">
-                        <button
-                          onClick={() => handleUpdateItemQuantity(item.id, -1)}
-                          className="w-6 h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-100 rounded-md"
-                        >
-                          -
-                        </button>
-                        <span className="w-5 text-center text-xs font-black">{item.quantity}</span>
-                        <button
-                          onClick={() => handleUpdateItemQuantity(item.id, 1)}
-                          className="w-6 h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-100 rounded-md"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <span className="font-black text-xs text-slate-900">{fmt(item.subtotal)}</span>
-                    </div>
-                  </div>
-                ))
+                  {/* Botón rápido para volver a agregar más productos en móvil */}
+                  <button
+                    type="button"
+                    onClick={() => setMobileEditPane('carta')}
+                    className="md:hidden w-full py-2.5 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-amber-900 font-black text-xs flex items-center justify-center gap-1.5 active:scale-[0.99] cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Seguir agregando productos</span>
+                  </button>
+
+                  <div ref={itemsListEndRef} />
+                </>
               )}
             </div>
 
             {/* Total and Action Buttons Footer */}
-            <div className="p-4 border-t border-slate-200 bg-slate-900 text-white space-y-3">
+            <div className="p-4 pb-20 md:pb-4 border-t border-slate-200 bg-slate-900 text-white space-y-3 shrink-0">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-xs uppercase font-extrabold text-slate-400 block">Total Comanda</span>
-                  {!isOrderSaved && (
+                  <span className="text-xs uppercase font-extrabold text-slate-400 block">
+                    Total Comanda ({totalActiveUnits})
+                  </span>
+                  {!isOrderSaved ? (
                     <span className="text-[10px] text-amber-400 font-extrabold flex items-center gap-1 animate-pulse">
                       ● Cambios pendientes de guardar
                     </span>
-                  )}
-                  {isOrderSaved && (
+                  ) : (
                     <span className="text-[10px] text-emerald-400 font-extrabold flex items-center gap-1">
-                      ✓ Comanda confirmada y guardada
+                      ✓ Comanda confirmada y en cocina
                     </span>
                   )}
                 </div>
-                <span className="text-2xl font-black text-amber-400">{fmt(activeOrder?.totalAmount || 0)}</span>
+                <span className="text-2xl font-black text-amber-400">
+                  {fmt(activeOrder?.totalAmount || 0)}
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -933,24 +1463,23 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                   Cobrar
                 </Button>
 
-                {/* Botón Guardar Comanda: Requerido antes de habilitar la impresión */}
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={handleSaveActiveOrder}
                   disabled={!activeOrder}
-                  leftIcon={<Save className="w-4 h-4" />}
+                  leftIcon={!isOrderSaved ? <Send className="w-4 h-4" /> : <Save className="w-4 h-4" />}
                   className={`${
                     !isOrderSaved
                       ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 font-black shadow-md ring-2 ring-amber-400 animate-pulse'
                       : 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'
                   }`}
                 >
-                  {!isOrderSaved ? 'Guardar' : 'Guardado ✓'}
+                  {!isOrderSaved ? (isMobile ? 'Guardar y Enviar' : 'Guardar') : 'Guardado ✓'}
                 </Button>
               </div>
 
-              {/* Botón Imprimir Comanda y Ticket Cliente: SOLO APARECEN CUANDO ESTÁ GUARDADA COMO MÉTODO DE CONFIRMACIÓN */}
+              {/* Imprimir Comanda y Ticket Cliente cuando está guardada */}
               {isOrderSaved && activeOrder && (
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 animate-fade-in">
                   <Button
@@ -980,26 +1509,35 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
             </div>
           </div>
 
-          {/* COLUMNA 2 (Centro): CARTA VISUAL POR CATEGORÍAS */}
+          {/* COLUMNA 2 (Derecha/Centro): CARTA VISUAL POR CATEGORÍAS */}
           <div
             className={`${
               mobileEditPane === 'carta' ? 'flex' : 'hidden md:flex'
             } flex-1 bg-slate-100 flex-col md:h-full md:overflow-hidden min-w-0`}
           >
-            {/* Filter Pills Header */}
-            <div className="p-4 bg-white border-b border-slate-200 space-y-3">
+            {/* Filter Pills & Search Header */}
+            <div className="p-3 sm:p-4 bg-white border-b border-slate-200 space-y-2.5 sm:space-y-3">
+              {/* Ayuda contextual clara en PC */}
+              <div className="hidden md:flex items-center justify-between text-xs">
+                <span className="font-black text-slate-800 flex items-center gap-1.5">
+                  <Plus className="w-4 h-4 text-amber-600" />
+                  Carta de Productos — hacé clic en cualquier producto para sumarlo a la comanda
+                </span>
+                <span className="text-[11px] font-bold text-slate-500">
+                  {filteredCatalog.length} disponibles
+                </span>
+              </div>
+
               <div className="relative flex items-center gap-1">
-                {/* Botón flecha izquierda */}
                 <button
                   type="button"
                   onClick={() => scrollCategories('left')}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shadow-xs shrink-0 cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shadow-xs shrink-0 cursor-pointer"
                   title="Categorías anteriores"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
 
-                {/* Contenedor de categorías con scroll horizontal y soporte de rueda de mouse */}
                 <div
                   ref={categoriesContainerRef}
                   onWheel={(e) => {
@@ -1007,7 +1545,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                       categoriesContainerRef.current.scrollLeft += e.deltaY;
                     }
                   }}
-                  className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 scroll-smooth flex-1"
+                  className="flex items-center space-x-1.5 sm:space-x-2 overflow-x-auto no-scrollbar pb-0.5 scroll-smooth flex-1"
                 >
                   {categories.map((cat) => {
                     const active = categoryFilter === cat;
@@ -1019,7 +1557,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                           setCategoryFilter(cat);
                           centerCarouselItem(e.currentTarget);
                         }}
-                        className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+                        className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition-all shrink-0 cursor-pointer ${
                           active
                             ? 'bg-amber-500 text-slate-950 shadow-sm'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1031,105 +1569,200 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                   })}
                 </div>
 
-                {/* Botón flecha derecha */}
                 <button
                   type="button"
                   onClick={() => scrollCategories('right')}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shadow-xs shrink-0 cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shadow-xs shrink-0 cursor-pointer"
                   title="Más categorías"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Search Bar */}
-              <TextInput
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar producto por nombre o código en la carta..."
-              />
+              {/* Search Bar de Carta (independiente de Bandeja) */}
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={catalogSearchQuery}
+                  onChange={(e) => setCatalogSearchQuery(e.target.value)}
+                  placeholder="Buscar producto por nombre, código o categoría..."
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400"
+                />
+                {catalogSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="Limpiar búsqueda de carta"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Product Cards Grid con Paginación */}
-            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {/* Product Cards Grid: scroll continuo en móvil + paginado en PC */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 pb-36 md:pb-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 content-start">
               {/* Tarjeta de Acceso Rápido a Pizza Combinada cuando se filtra por Pizzas */}
-              {categoryFilter.toLowerCase().includes('pizza') && catalogPage === 1 && (
-                <div
-                  onClick={() => setIsPizzaSplitModalOpen(true)}
-                  className="bg-gradient-to-br from-rose-50 to-orange-50 border-2 border-dashed border-rose-300 rounded-2xl p-3.5 shadow-xs hover:shadow-md hover:border-rose-500 cursor-pointer transition-all flex flex-col justify-between space-y-2.5 group"
-                >
-                  <div className="space-y-2">
-                    <div className="w-full h-24 rounded-xl overflow-hidden bg-rose-100/60 flex flex-col items-center justify-center text-rose-600 gap-1 border border-rose-200">
-                      <Pizza className="w-8 h-8 group-hover:scale-110 transition duration-300" />
-                      <span className="text-[10px] font-black uppercase tracking-wider text-rose-700">Mitad y Mitad</span>
-                    </div>
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-black text-rose-600 uppercase tracking-wider">
-                        Personalizada
-                      </span>
-                      <h4 className="font-extrabold text-xs text-slate-900 group-hover:text-rose-700 transition-colors leading-tight">
-                        🍕 Pizza Combinada
-                      </h4>
-                      <p className="text-[11px] text-slate-500 line-clamp-2">
-                        Elige 2 mitades. Cada variedad se cobra al 50%.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-rose-200">
-                    <span className="text-[11px] font-black text-rose-600">50% + 50%</span>
-                    <span className="text-[10px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full shadow-2xs">
-                      Armar
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {paginatedCatalog.map((prod) => (
-                <div
-                  key={prod.id}
-                  onClick={() => handleSelectProductFromCatalog(prod)}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs hover:shadow-md hover:border-amber-400 cursor-pointer transition-all flex flex-col justify-between space-y-2.5 group"
-                >
-                  <div className="space-y-2">
-                    {prod.imageUrl && (
-                      <div className="w-full h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-100 relative">
-                        <img
-                          src={prod.imageUrl}
-                          alt={prod.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
+              {categoryFilter.toLowerCase().includes('pizza') &&
+                (isMobile || catalogPage === 1) && (
+                  <div
+                    onClick={() => setIsPizzaSplitModalOpen(true)}
+                    className="bg-gradient-to-br from-rose-50 to-orange-50 border-2 border-dashed border-rose-300 rounded-2xl p-3 sm:p-3.5 shadow-xs hover:shadow-md hover:border-rose-500 cursor-pointer transition-all flex flex-col justify-between space-y-2 group"
+                  >
+                    <div className="space-y-2">
+                      <div className="w-full h-20 sm:h-24 rounded-xl overflow-hidden bg-rose-100/60 flex flex-col items-center justify-center text-rose-600 gap-1 border border-rose-200">
+                        <Pizza className="w-7 h-7 sm:w-8 sm:h-8 group-hover:scale-110 transition duration-300" />
+                        <span className="text-[10px] font-black uppercase tracking-wider text-rose-700">
+                          Mitad y Mitad
+                        </span>
                       </div>
-                    )}
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-black text-amber-600 uppercase tracking-wider">
-                        {prod.category}
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] font-black text-rose-600 uppercase tracking-wider">
+                          Personalizada
+                        </span>
+                        <h4 className="font-extrabold text-xs text-slate-900 group-hover:text-rose-700 transition-colors leading-tight">
+                          🍕 Pizza Combinada
+                        </h4>
+                        <p className="text-[11px] text-slate-500 line-clamp-2">
+                          Elegí 2 mitades. Cada variedad se cobra al 50%.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-rose-200">
+                      <span className="text-[11px] font-black text-rose-600">50% + 50%</span>
+                      <span className="text-[10px] font-black bg-rose-600 text-white px-2.5 py-1 rounded-full shadow-2xs">
+                        + Armar
                       </span>
-                      <h4 className="font-extrabold text-xs text-slate-900 group-hover:text-amber-700 transition-colors leading-tight">
-                        {prod.name}
-                      </h4>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <span className="font-black text-sm text-slate-900">{fmt(prod.unitPrice)}</span>
-                    {prod.category === 'Combos' ? (
-                      <span className="text-[10px] font-black bg-[#E91E63]/10 text-[#E91E63] px-2 py-0.5 rounded-full border border-[#E91E63]/20">
-                        Combo
-                      </span>
-                    ) : prod.isConfigurable ? (
-                      <span className="text-[10px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
-                        Configurable
-                      </span>
-                    ) : null}
-                  </div>
+                )}
+
+              {displayedCatalog.length === 0 ? (
+                <div className="col-span-full py-12 text-center text-slate-500 space-y-2">
+                  <p className="text-sm font-black text-slate-700">
+                    No se encontraron productos
+                  </p>
+                  <p className="text-xs">
+                    Probá buscar con otro nombre o seleccionar la categoría "Todos".
+                  </p>
+                  {(catalogSearchQuery || categoryFilter !== 'Todos') && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setCatalogSearchQuery('');
+                        setCategoryFilter('Todos');
+                      }}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  )}
                 </div>
-              ))}
+              ) : (
+                displayedCatalog.map((prod) => {
+                  const qtyInOrder = productQtyMap.get(prod.id) || 0;
+                  const isComboOrConfig =
+                    prod.category === 'Combos' ||
+                    prod.isConfigurable ||
+                    prod.requiresSideOption;
+
+                  return (
+                    <div
+                      key={prod.id}
+                      onClick={() => handleSelectProductFromCatalog(prod)}
+                      className={`relative bg-white rounded-2xl p-3 sm:p-3.5 border shadow-xs hover:shadow-md cursor-pointer active:scale-[0.98] transition-all flex flex-col justify-between space-y-2 group ${
+                        qtyInOrder > 0
+                          ? 'border-amber-400 ring-2 ring-amber-200/80 bg-amber-50/20'
+                          : 'border-slate-200 hover:border-amber-400'
+                      }`}
+                    >
+                      {/* Badge de cantidad actual en la comanda */}
+                      {qtyInOrder > 0 && (
+                        <span className="absolute -top-2 -right-2 z-10 min-w-6 h-6 px-1.5 rounded-full bg-amber-500 text-slate-950 font-black text-[11px] flex items-center justify-center shadow-md border-2 border-white">
+                          {qtyInOrder}x
+                        </span>
+                      )}
+
+                      <div className="space-y-1.5 sm:space-y-2">
+                        {prod.imageUrl && (
+                          <div className="w-full h-20 sm:h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-100 relative">
+                            <img
+                              src={prod.imageUrl}
+                              alt={prod.name}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          </div>
+                        )}
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] font-black text-amber-600 uppercase tracking-wider block truncate">
+                            {prod.category}
+                          </span>
+                          <h4 className="font-extrabold text-xs text-slate-900 group-hover:text-amber-700 transition-colors leading-tight line-clamp-2">
+                            {prod.name}
+                          </h4>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
+                        <span className="font-black text-xs sm:text-sm text-slate-900">
+                          {fmt(prod.unitPrice)}
+                        </span>
+
+                        {!isComboOrConfig && qtyInOrder > 0 ? (
+                          <div
+                            className="flex items-center gap-1 bg-slate-900 text-white rounded-xl p-0.5 shadow-2xs"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleDecrementProductFromCatalog(prod.id)}
+                              className="w-6 h-6 rounded-lg hover:bg-slate-700 flex items-center justify-center cursor-pointer"
+                              title="Restar 1"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="min-w-4 text-center text-[11px] font-black text-amber-400">
+                              {qtyInOrder}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectProductFromCatalog(prod)}
+                              className="w-6 h-6 rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 flex items-center justify-center cursor-pointer"
+                              title="Sumar 1"
+                            >
+                              <Plus className="w-3 h-3 stroke-[2.5]" />
+                            </button>
+                          </div>
+                        ) : prod.category === 'Combos' ? (
+                          <span className="text-[10px] font-black bg-[#E91E63]/10 text-[#E91E63] px-2 py-0.5 rounded-full border border-[#E91E63]/20 whitespace-nowrap">
+                            + Combo
+                          </span>
+                        ) : prod.isConfigurable ? (
+                          <span className="text-[10px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200 whitespace-nowrap">
+                            + Elegir
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-black bg-amber-500 group-hover:bg-amber-600 text-slate-950 px-2 py-1 rounded-xl shadow-2xs whitespace-nowrap transition-colors">
+                            <Plus className="w-3 h-3 stroke-[2.5]" />
+                            <span>Agregar</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
 
-            {/* Paginación Táctil (Requerimiento 6) */}
-            {totalCatalogPages > 1 && (
+            {/* Paginación solo en PC (en móvil es scroll continuo) */}
+            {!isMobile && totalCatalogPages > 1 && (
               <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
                 <span className="text-xs font-bold text-slate-500">
-                  Mostrando {(catalogPage - 1) * CATALOG_PAGE_SIZE + 1} - {Math.min(catalogPage * CATALOG_PAGE_SIZE, filteredCatalog.length)} de {filteredCatalog.length} artículos
+                  Mostrando {(catalogPage - 1) * CATALOG_PAGE_SIZE + 1} -{' '}
+                  {Math.min(catalogPage * CATALOG_PAGE_SIZE, filteredCatalog.length)} de{' '}
+                  {filteredCatalog.length} artículos
                 </span>
                 <div className="flex items-center space-x-2">
                   <Button
@@ -1155,13 +1788,61 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                 </div>
               </div>
             )}
+
+            {/* Barra Inferior Fija de Resumen y Guardado Rápido en Móvil (visible mientras el mozo toca productos en la Carta) */}
+            {activeOrder && (
+              <div className="md:hidden fixed bottom-[62px] left-2.5 right-2.5 z-30 bg-slate-900 text-white rounded-2xl p-2.5 shadow-2xl border border-slate-700/90 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileEditPane('comanda')}
+                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
+                    {totalActiveUnits}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-black text-amber-400">
+                        {fmt(activeOrder.totalAmount)}
+                      </span>
+                      {!isOrderSaved && (
+                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                      )}
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-300 block truncate">
+                      {!isOrderSaved ? 'Cambios sin guardar · Ver detalle' : 'Ver detalle de comanda'}
+                    </span>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isOrderSaved && activeOrder.items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSaveActiveOrder}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-xs inline-flex items-center gap-1 shadow-md cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Guardar</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMobileEditPane('comanda')}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-xs cursor-pointer border border-slate-700"
+                  >
+                    Ver
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* MODALS */}
 
-      {/* Modal 1: Apertura Guiada en 2 Pasos */}
+      {/* Modal 1: Apertura Rápida con Grilla Visual de Mesas */}
       {isNewComandaModalOpen && (
         <NewComandaModal
           saleTypes={saleTypeConfigs}
@@ -1171,8 +1852,11 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
           onClose={() => setIsNewComandaModalOpen(false)}
           onSelectExistingOrder={(order) => {
             setIsNewComandaModalOpen(false);
-            setActiveOrder(order);
-            setViewMode('edicion');
+            openOrderForEdit(order, 'carta');
+            showToast(
+              `Editando Comanda #${String(order.orderNumber).padStart(4, '0')} (${order.tableName || order.clientName})`,
+              'info'
+            );
           }}
           onConfirmCreate={handleConfirmNewComanda}
         />
@@ -1190,7 +1874,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         />
       )}
 
-      {/* Modal 3.1: Visualización y Configuración de Combo en Comanda (Fiel a Imagen 8) */}
+      {/* Modal 3.1: Visualización y Configuración de Combo en Comanda */}
       {selectedComboForComanda && (
         <ComboComandaModal
           combo={selectedComboForComanda}
@@ -1221,12 +1905,13 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         />
       )}
 
-      {/* Modal 5: Visor de Comanda de Cocina / Impresión A4 */}
+      {/* Modal 5: Visor de Comanda de Cocina / Impresión A4 (con acceso directo a Editar) */}
       {comandaOrderPreview && (
         <ComandaModal
           order={comandaOrderPreview}
           onClose={() => setComandaOrderPreview(null)}
           onConfirmSendComanda={() => handlePrintComanda(comandaOrderPreview)}
+          onEditOrder={(order) => openOrderForEdit(order, 'carta')}
         />
       )}
 
@@ -1239,13 +1924,25 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         />
       )}
 
-      {/* Modal 7: Ticket de Venta / Pre-cuenta para Cliente (Requerimiento 2) */}
+      {/* Modal 7: Ticket de Venta / Pre-cuenta para Cliente */}
       {ticketOrderPreview && (
         <SaleTicketModal
           order={ticketOrderPreview}
           onClose={() => setTicketOrderPreview(null)}
         />
       )}
+
+      {/* Modal 8: Confirmación al salir con cambios sin guardar */}
+      <ConfirmModal
+        isOpen={showUnsavedConfirm}
+        type="warning"
+        title="Cambios sin guardar"
+        message="Agregaste o modificaste ítems en esta comanda sin guardar. Si volvés a la bandeja ahora, esos cambios se perderán."
+        confirmText="Salir sin guardar"
+        cancelText="Seguir editando"
+        onConfirm={handleConfirmDiscardAndExit}
+        onCancel={() => setShowUnsavedConfirm(false)}
+      />
     </div>
   );
 }

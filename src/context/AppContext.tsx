@@ -1076,7 +1076,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return INITIAL_CLOCK_RECORDS;
   });
 
-  const clockRecords = allClockRecords.filter((r) => matchesActiveCenter(r.centerId));
+  const clockRecords = allClockRecords.filter(
+    (r) =>
+      matchesActiveCenter(r.checkInCenterId || r.centerId) ||
+      (r.checkOutCenterId ? matchesActiveCenter(r.checkOutCenterId) : false)
+  );
 
   useEffect(() => {
     try {
@@ -1121,6 +1125,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       state: 'Abierta',
       centerId: centerMeta.centerId,
       centerName: centerMeta.centerName,
+      checkInCenterId: centerMeta.centerId,
+      checkInCenterName: centerMeta.centerName,
     };
 
     setAllClockRecords((prev) => [newRecord, ...prev]);
@@ -1138,9 +1144,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: `No se encontró ningún empleado registrado con el DNI ${cleanDni}.` };
     }
 
-    const openRecord =
-      clockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta') ||
-      allClockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta');
+    // Buscar marcación abierta en CUALQUIER concesión para ligar entrada y salida aunque el operario se haya trasladado
+    const openRecord = allClockRecords.find((r) => r.dni === cleanDni && r.state === 'Abierta');
     if (!openRecord) {
       return {
         success: false,
@@ -1149,6 +1154,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const nowStr = getLocalDatetimeString();
+    const outCenterMeta = getEffectiveCenterMeta();
+    const inCenterName = openRecord.checkInCenterName || openRecord.centerName || 'Casa Central';
 
     const tIn = new Date(openRecord.checkIn.replace(' ', 'T')).getTime();
     const tOut = new Date(nowStr.replace(' ', 'T')).getTime();
@@ -1158,7 +1165,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const updatedRecord: ClockRecord = {
       ...openRecord,
+      checkInCenterId: openRecord.checkInCenterId || openRecord.centerId,
+      checkInCenterName: inCenterName,
       checkOut: nowStr,
+      checkOutCenterId: outCenterMeta.centerId,
+      checkOutCenterName: outCenterMeta.centerName,
       hoursWorked: hoursDecimal,
       totalCost,
       state: 'Cerrada',
@@ -1168,9 +1179,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       prev.map((r) => (r.id === openRecord.id ? updatedRecord : r))
     );
 
+    const movedAcrossCenters =
+      (openRecord.checkInCenterId || openRecord.centerId) &&
+      outCenterMeta.centerId &&
+      (openRecord.checkInCenterId || openRecord.centerId) !== outCenterMeta.centerId;
+
     return {
       success: true,
-      message: `Salida registrada exitosamente para ${emp.name}. Jornada total: ${hoursDecimal} hs. Costo: $${totalCost.toLocaleString('es-AR')}.`,
+      message: movedAcrossCenters
+        ? `Salida registrada en ${outCenterMeta.centerName} (entrada en ${inCenterName}) para ${emp.name}. Jornada total: ${hoursDecimal} hs.`
+        : `Salida registrada en ${outCenterMeta.centerName} para ${emp.name}. Jornada total: ${hoursDecimal} hs.`,
       record: updatedRecord,
     };
   };

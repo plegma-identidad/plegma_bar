@@ -26,6 +26,7 @@ import {
   UserCheck,
   Timer,
   MapPin,
+  ArrowRight,
 } from 'lucide-react';
 
 export const ClockView: React.FC = () => {
@@ -70,6 +71,7 @@ export const ClockView: React.FC = () => {
     dni: string;
     position?: string;
     checkInTime?: string;
+    checkInCenterName?: string;
   } | null>(null);
 
   // Filters State - Vista Admin / Historial
@@ -79,27 +81,27 @@ export const ClockView: React.FC = () => {
   // Modal State
   const [editingRecord, setEditingRecord] = useState<ClockRecord | null>(null);
 
-  // Auto-find employee when typing DNI (no-admin queda restringido a su propio legajo)
+  // Auto-find employee when typing DNI (busca marcación abierta en CUALQUIER concesión para permitir salida tras traslado)
   const cleanDni = (isAdmin ? dniInput : ownEmployee?.dni || appUser?.dni || '').trim();
   const matchedEmployee = isAdmin
     ? employees.find((e) => e.dni === cleanDni)
     : ownEmployee || undefined;
   const openRecordForEmployee = cleanDni
-    ? clockRecords.find(
+    ? allClockRecords.find(
         (r) =>
           r.state === 'Abierta' &&
           (isAdmin ? r.dni === cleanDni : isOwnHrRecord(r, ownEmployee, appUser))
       )
     : undefined;
 
-  // Active open clock records (solo propios si no es administrador)
+  // Ingresos abiertos en curso: incluye ingresos hechos en otra concesión para poder marcar la salida acá
   const activeClockRecords = useMemo(
     () =>
-      clockRecords.filter(
+      allClockRecords.filter(
         (r) =>
           r.state === 'Abierta' && (isAdmin || isOwnHrRecord(r, ownEmployee, appUser))
       ),
-    [clockRecords, isAdmin, ownEmployee, appUser]
+    [allClockRecords, isAdmin, ownEmployee, appUser]
   );
 
   const handleOpenClockInModal = () => {
@@ -137,6 +139,7 @@ export const ClockView: React.FC = () => {
       dni: record.dni,
       position: emp?.position,
       checkInTime: record.checkIn,
+      checkInCenterName: record.checkInCenterName || record.centerName || 'Casa Central',
     });
   };
 
@@ -223,7 +226,8 @@ export const ClockView: React.FC = () => {
       'ID',
       'DNI',
       'Empleado',
-      'Concesion',
+      'Concesion Entrada',
+      'Concesion Salida',
       'Entrada',
       'Salida',
       'Horas Trabajadas',
@@ -237,7 +241,8 @@ export const ClockView: React.FC = () => {
       r.id,
       r.dni,
       `"${r.employeeName}"`,
-      `"${r.centerName || 'Casa Central'}"`,
+      `"${r.checkInCenterName || r.centerName || 'Casa Central'}"`,
+      `"${r.checkOut ? (r.checkOutCenterName || r.checkInCenterName || r.centerName || 'Casa Central') : 'Pendiente'}"`,
       r.checkIn,
       r.checkOut || '',
       r.hoursWorked || 0,
@@ -266,8 +271,9 @@ export const ClockView: React.FC = () => {
       const q = searchQuery.toLowerCase();
       const matchDni = r.dni.toLowerCase().includes(q);
       const matchName = r.employeeName.toLowerCase().includes(q);
-      const matchCenter = (r.centerName || '').toLowerCase().includes(q);
-      if (!matchDni && !matchName && !matchCenter) return false;
+      const matchInCenter = (r.checkInCenterName || r.centerName || '').toLowerCase().includes(q);
+      const matchOutCenter = (r.checkOutCenterName || '').toLowerCase().includes(q);
+      if (!matchDni && !matchName && !matchInCenter && !matchOutCenter) return false;
     }
 
     if (selectedState !== 'todas' && r.state !== selectedState) {
@@ -302,14 +308,39 @@ export const ClockView: React.FC = () => {
     },
     {
       key: 'centerName',
-      header: 'Concesión',
+      header: 'Lugares de Marcación',
       sortable: true,
-      render: (r) => (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">
-          <MapPin className="w-3 h-3 text-amber-500 shrink-0" />
-          <span>{r.centerName || 'Casa Central'}</span>
-        </span>
-      ),
+      render: (r) => {
+        const inName = r.checkInCenterName || r.centerName || 'Casa Central';
+        const outName = r.checkOut
+          ? r.checkOutCenterName || inName
+          : null;
+        const isDifferent = Boolean(outName && outName.toLowerCase() !== inName.toLowerCase());
+
+        return (
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
+              isDifferent
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+          >
+            <MapPin
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isDifferent ? 'text-amber-600' : 'text-amber-500'
+              }`}
+            />
+            <span>
+              Entrada: <strong>{inName}</strong> — Salida:{' '}
+              {outName ? (
+                <strong>{outName}</strong>
+              ) : (
+                <span className="italic font-normal text-amber-700">Pendiente</span>
+              )}
+            </span>
+          </span>
+        );
+      },
     },
     {
       key: 'checkIn',
@@ -525,7 +556,14 @@ export const ClockView: React.FC = () => {
                     <div className="text-xs">
                       <span className="font-extrabold block">Marcación Abierta Detectada</span>
                       <span>
-                        Ingreso registrado el {openRecordForEmployee.checkIn}. Utilice el botón <strong>"Registrar Salida"</strong> en el panel de ingresos activos.
+                        Ingreso registrado el <strong>{openRecordForEmployee.checkIn}</strong> en{' '}
+                        <strong>
+                          {openRecordForEmployee.checkInCenterName ||
+                            openRecordForEmployee.centerName ||
+                            'Casa Central'}
+                        </strong>
+                        . Podés registrar la salida ahora desde{' '}
+                        <strong>{activeCenter?.name || 'esta concesión'}</strong> en el panel inferior.
                       </span>
                     </div>
                   </div>
@@ -621,10 +659,20 @@ export const ClockView: React.FC = () => {
               <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
                 {activeClockRecords.map((record) => {
                   const emp = employees.find((e) => e.dni === record.dni);
+                  const entryPlace =
+                    record.checkInCenterName || record.centerName || 'Casa Central';
+                  const isDifferentFromCurrent = Boolean(
+                    activeCenter?.name &&
+                      entryPlace.toLowerCase() !== activeCenter.name.toLowerCase()
+                  );
                   return (
                     <div
                       key={record.id}
-                      className="p-4 bg-slate-50 hover:bg-slate-100/80 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                        isDifferentFromCurrent
+                          ? 'bg-amber-50/60 hover:bg-amber-50 border-amber-300'
+                          : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200'
+                      }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
@@ -636,11 +684,21 @@ export const ClockView: React.FC = () => {
                             <span>DNI: {record.dni}</span>
                             {emp && <span className="text-slate-400">• {emp.position}</span>}
                           </div>
-                          <div className="flex items-center gap-2 mt-1">
+                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
                             <span className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
                               <Clock className="w-3 h-3 text-slate-400" />
                               Entrada: {record.checkIn.substring(11)} hs
                             </span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-extrabold text-slate-700">
+                              <MapPin className="w-3 h-3 text-amber-500" />
+                              {entryPlace}
+                            </span>
+                            {isDifferentFromCurrent && activeCenter && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                                <ArrowRight className="w-3 h-3 text-amber-600" />
+                                Salida en {activeCenter.name}
+                              </span>
+                            )}
                             <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded border border-emerald-200 flex items-center gap-1">
                               <Timer className="w-3 h-3 text-emerald-600" />
                               {getElapsedTimeStr(record.checkIn)}
@@ -726,7 +784,9 @@ export const ClockView: React.FC = () => {
             searchPlaceholder={
               isAdmin ? 'Buscar por DNI, empleado o concesión...' : 'Buscar por fecha o concesión...'
             }
-            searchFilterKey={(r) => `${r.dni} ${r.employeeName} ${r.centerName || ''} ${r.checkIn}`}
+            searchFilterKey={(r) =>
+              `${r.dni} ${r.employeeName} ${r.checkInCenterName || r.centerName || ''} ${r.checkOutCenterName || ''} ${r.checkIn}`
+            }
             headerActions={
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 {(canUseConsolidatedView || accessibleCenters.length > 1) && (
@@ -800,6 +860,8 @@ export const ClockView: React.FC = () => {
           dni={confirmModal.dni}
           position={confirmModal.position}
           checkInTime={confirmModal.checkInTime}
+          checkInCenterName={confirmModal.checkInCenterName}
+          currentCenterName={activeCenter?.name || 'Casa Central'}
           currentTimeStr={new Date().toISOString().replace('T', ' ').substring(0, 16)}
           onConfirm={confirmModal.type === 'in' ? handleConfirmClockIn : handleConfirmClockOut}
           onClose={() => setConfirmModal(null)}

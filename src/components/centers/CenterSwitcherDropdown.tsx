@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { MapPin, Globe, ChevronDown, Check, Building2 } from 'lucide-react';
 import { useCenters } from '../../context/CenterContext';
+import { useAuth } from '../../context/AuthContext';
+import { ConfirmModal } from '../ui/ConfirmModal';
+import { auditLogsService } from '../../services/auditLogsService';
+import { Center } from '../../types';
 
 interface CenterSwitcherDropdownProps {
   placement?: 'topbar' | 'sidebar' | 'mobile';
@@ -16,16 +21,20 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
   isOpen: controlledIsOpen,
   onOpenChange,
 }) => {
+  const { appUser } = useAuth();
   const {
     organization,
     accessibleCenters,
     activeCenterId,
     activeCenter,
     isConsolidatedView,
+    isAdminProfile,
     allowConsolidatedInCurrentModule,
     activeModuleCenterScope,
     selectCenter,
   } = useCenters();
+
+  const [pendingSwitchCenter, setPendingSwitchCenter] = useState<Center | null>(null);
 
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isControlled = typeof controlledIsOpen === 'boolean';
@@ -69,8 +78,47 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
   const currentCode = isConsolidatedView ? 'ALL' : activeCenter?.code;
 
   const handleSelect = (id: string | 'ALL') => {
+    if (id === activeCenterId) {
+      setOpen(false);
+      return;
+    }
+
+    // Operarios (perfiles distintos de Administrador) deben confirmar explícitamente antes de cambiar de concesión
+    if (!isAdminProfile && id !== 'ALL') {
+      const target = accessibleCenters.find((c) => c.id === id);
+      if (target) {
+        setOpen(false);
+        setPendingSwitchCenter(target);
+        return;
+      }
+    }
+
     selectCenter(id);
     setOpen(false);
+  };
+
+  const handleConfirmOperatorSwitch = () => {
+    if (!pendingSwitchCenter) return;
+    const prevName = activeCenter?.name || 'Sin concesión';
+    const nextCenter = pendingSwitchCenter;
+    setPendingSwitchCenter(null);
+    selectCenter(nextCenter.id);
+
+    // Registrar cambio de concesión del operario en auditoría para trazabilidad
+    if (appUser) {
+      auditLogsService
+        .create({
+          userId: appUser.id,
+          userName: appUser.name || appUser.email,
+          action: 'Cambio de concesión (Operario)',
+          entityType: 'system' as any,
+          entityId: nextCenter.id,
+          oldValue: prevName,
+          newValue: nextCenter.name,
+          details: `El operario cambió su concesión activa de "${prevName}" a "${nextCenter.name}" (${nextCenter.code}).`,
+        })
+        .catch(() => {});
+    }
   };
 
   // Si solo tiene 1 concesión y no puede ver consolidado: badge elegante fijo
@@ -275,6 +323,23 @@ export const CenterSwitcherDropdown: React.FC<CenterSwitcherDropdownProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Modal de confirmación obligatorio para operarios al cambiar de concesión */}
+      {pendingSwitchCenter &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <ConfirmModal
+            isOpen={Boolean(pendingSwitchCenter)}
+            type="warning"
+            title="¿Cambiar de concesión?"
+            message={`Actualmente estás trabajando en "${activeCenter?.name || 'tu concesión actual'}". ¿Estás seguro de cambiar a "${pendingSwitchCenter.name}" (${pendingSwitchCenter.code})? Todas las comandas, caja y stock pasarán a corresponder a la nueva concesión.`}
+            confirmText={`Sí, pasar a ${pendingSwitchCenter.name}`}
+            cancelText="Seguir en la actual"
+            onConfirm={handleConfirmOperatorSwitch}
+            onCancel={() => setPendingSwitchCenter(null)}
+          />,
+          document.body
+        )}
     </div>
   );
 };

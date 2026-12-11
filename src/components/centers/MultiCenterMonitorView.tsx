@@ -19,6 +19,8 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  Flame,
+  Percent,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useCenters } from '../../context/CenterContext';
@@ -35,10 +37,13 @@ interface CenterMetrics {
   name: string;
   address?: string;
   isDefault: boolean;
+  concessionType?: string;
   salesTotal: number;
   salesCount: number;
   openOrdersCount: number;
   avgTicket: number;
+  foodCostTotal: number;
+  foodCostPct: number;
   expensesTotal: number;
   expensesPending: number;
   netMargin: number;
@@ -48,6 +53,9 @@ interface CenterMetrics {
   purchaseOrdersCount: number;
   clockHours: number;
   openClocksCount: number;
+  salesPerHour: number;
+  avgKitchenMinutes: number | null;
+  kitchenBatchesCount: number;
 }
 
 type DatePreset = 'today' | '7d' | 'month' | 'custom';
@@ -79,6 +87,8 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
 
   const [isLoading, setIsLoading] = useState(true);
   const [rawSales, setRawSales] = useState<any[]>([]);
+  const [rawSaleItems, setRawSaleItems] = useState<any[]>([]);
+  const [rawKitchenBatches, setRawKitchenBatches] = useState<any[]>([]);
   const [rawExpenses, setRawExpenses] = useState<any[]>([]);
   const [rawShifts, setRawShifts] = useState<any[]>([]);
   const [rawLines, setRawLines] = useState<any[]>([]);
@@ -125,11 +135,17 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
       const startIso = `${startDate}T00:00:00`;
       const endIso = `${endDate}T23:59:59`;
 
-      const [salesRes, expensesRes, shiftsRes, linesRes, stocksRes, purchasesRes] =
+      const [salesRes, kitchenRes, expensesRes, shiftsRes, linesRes, stocksRes, purchasesRes] =
         await Promise.all([
           supabase
             .from('sale_orders')
-            .select('id, center_id, total, status, created_at')
+            .select('id, center_id, total_amount, status, created_at')
+            .in('center_id', centerIds)
+            .gte('created_at', startIso)
+            .lte('created_at', endIso),
+          supabase
+            .from('kitchen_batches')
+            .select('id, center_id, status, wait_minutes, prep_minutes, created_at')
             .in('center_id', centerIds)
             .gte('created_at', startIso)
             .lte('created_at', endIso),
@@ -159,12 +175,26 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
             .lte('date', endDate),
         ]);
 
-      setRawSales(salesRes.error ? [] : salesRes.data || []);
+      const salesData = salesRes.error ? [] : salesRes.data || [];
+      setRawSales(salesData);
+      setRawKitchenBatches(kitchenRes.error ? [] : kitchenRes.data || []);
       setRawExpenses(expensesRes.error ? [] : expensesRes.data || []);
       setRawShifts(shiftsRes.error ? [] : shiftsRes.data || []);
       setRawLines(linesRes.error ? [] : linesRes.data || []);
       setRawStocks(stocksRes.error ? [] : stocksRes.data || []);
       setRawPurchases(purchasesRes.error ? [] : purchasesRes.data || []);
+
+      // Cargar ítems de ventas del período para calcular Food Cost % real
+      if (salesData.length > 0) {
+        const saleIds = salesData.map((s: any) => s.id);
+        const { data: itemsData } = await supabase
+          .from('sale_order_items')
+          .select('order_id, cost_price, quantity, subtotal')
+          .in('order_id', saleIds);
+        setRawSaleItems(itemsData || []);
+      } else {
+        setRawSaleItems([]);
+      }
     } catch (err) {
       console.error('Error al cargar Monitor Multi-Centro:', err);
     } finally {
@@ -176,7 +206,7 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
     loadMonitorData();
   }, [centerIds.join(','), startDate, endDate]);
 
-  // Filtrar marcaciones en rango
+  // Filtrar marcaciones en rango (considera tanto lugar de entrada como lugar de salida)
   const clocksInRange = useMemo(() => {
     const startBound = `${startDate} 00:00:00`;
     const endBound = `${endDate} 23:59:59`;
@@ -185,8 +215,9 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
       const inDateRange = r.checkIn >= startBound && r.checkIn <= endBound;
       if (!inDateRange && r.state !== 'Abierta') return false;
       if (activeCenterId && activeCenterId !== 'ALL') {
-        const cid = r.centerId || defaultCenterId;
-        if (cid !== activeCenterId) return false;
+        const inCid = r.checkInCenterId || r.centerId || defaultCenterId;
+        const outCid = r.checkOutCenterId;
+        if (inCid !== activeCenterId && outCid !== activeCenterId) return false;
       }
       return true;
     });
@@ -198,16 +229,28 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
       rawShifts.filter((s) => s.status === 'Abierta').map((s) => s.id)
     );
 
+    const costByOrderId = new Map<string, number>();
+    rawSaleItems.forEach((it) => {
+      const lineCost = Number(it.cost_price || 0) * Number(it.quantity || 1);
+      costByOrderId.set(it.order_id, (costByOrderId.get(it.order_id) || 0) + lineCost);
+    });
+
     return scopedCenters.map((center) => {
       const cSales = rawSales.filter(
         (s) => s.center_id === center.id && s.status !== 'Cancelado' && s.status !== 'Anulado'
       );
-      const salesTotal = cSales.reduce((acc, s) => acc + Number(s.total || 0), 0);
+      const salesTotal = cSales.reduce((acc, s) => acc + Number(s.total_amount || 0), 0);
       const salesCount = cSales.length;
       const openOrdersCount = cSales.filter(
-        (s) => s.status !== 'Cobrado' && s.status !== 'Cerrado' && s.status !== 'Entregado'
+        (s) => s.status !== 'Facturado' && s.status !== 'Cerrado'
       ).length;
       const avgTicket = salesCount > 0 ? salesTotal / salesCount : 0;
+
+      const foodCostTotal = cSales.reduce(
+        (acc, s) => acc + (costByOrderId.get(s.id) || 0),
+        0
+      );
+      const foodCostPct = salesTotal > 0 ? (foodCostTotal / salesTotal) * 100 : 0;
 
       const cExpenses = rawExpenses.filter(
         (e) => e.center_id === center.id && e.status !== 'Anulado'
@@ -237,6 +280,25 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
       );
       const clockHours = cClocks.reduce((acc, r) => acc + Number(r.hoursWorked || 0), 0);
       const openClocksCount = cClocks.filter((r) => r.state === 'Abierta').length;
+      const salesPerHour = clockHours > 0 ? salesTotal / clockHours : 0;
+
+      // Tiempo promedio de cocina KDS (espera + preparación en lotes con métricas)
+      const cKitchen = rawKitchenBatches.filter((kb) => kb.center_id === center.id);
+      const timedKitchen = cKitchen.filter(
+        (kb) => kb.wait_minutes != null || kb.prep_minutes != null
+      );
+      const avgKitchenMinutes =
+        timedKitchen.length > 0
+          ? Number(
+              (
+                timedKitchen.reduce(
+                  (acc, kb) =>
+                    acc + Number(kb.wait_minutes || 0) + Number(kb.prep_minutes || 0),
+                  0
+                ) / timedKitchen.length
+              ).toFixed(1)
+            )
+          : null;
 
       return {
         centerId: center.id,
@@ -244,10 +306,13 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         name: center.name,
         address: center.address,
         isDefault: center.isDefault,
+        concessionType: center.concessionType || 'Propia',
         salesTotal,
         salesCount,
         openOrdersCount,
         avgTicket,
+        foodCostTotal,
+        foodCostPct: Number(foodCostPct.toFixed(1)),
         expensesTotal,
         expensesPending,
         netMargin: salesTotal - expensesTotal,
@@ -257,11 +322,16 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         purchaseOrdersCount,
         clockHours: Number(clockHours.toFixed(1)),
         openClocksCount,
+        salesPerHour,
+        avgKitchenMinutes,
+        kitchenBatchesCount: cKitchen.length,
       };
     });
   }, [
     scopedCenters,
     rawSales,
+    rawSaleItems,
+    rawKitchenBatches,
     rawExpenses,
     rawShifts,
     rawLines,
@@ -273,10 +343,11 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
 
   // Totales consolidados
   const totals = useMemo(() => {
-    return metricsByCenter.reduce(
+    const agg = metricsByCenter.reduce(
       (acc, m) => ({
         salesTotal: acc.salesTotal + m.salesTotal,
         salesCount: acc.salesCount + m.salesCount,
+        foodCostTotal: acc.foodCostTotal + m.foodCostTotal,
         expensesTotal: acc.expensesTotal + m.expensesTotal,
         expensesPending: acc.expensesPending + m.expensesPending,
         netMargin: acc.netMargin + m.netMargin,
@@ -285,10 +356,15 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         lowStockCount: acc.lowStockCount + m.lowStockCount,
         clockHours: Number((acc.clockHours + m.clockHours).toFixed(1)),
         openClocksCount: acc.openClocksCount + m.openClocksCount,
+        kitchenSum:
+          acc.kitchenSum + (m.avgKitchenMinutes != null ? m.avgKitchenMinutes : 0),
+        kitchenCentersWithData:
+          acc.kitchenCentersWithData + (m.avgKitchenMinutes != null ? 1 : 0),
       }),
       {
         salesTotal: 0,
         salesCount: 0,
+        foodCostTotal: 0,
         expensesTotal: 0,
         expensesPending: 0,
         netMargin: 0,
@@ -297,8 +373,21 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
         lowStockCount: 0,
         clockHours: 0,
         openClocksCount: 0,
+        kitchenSum: 0,
+        kitchenCentersWithData: 0,
       }
     );
+
+    return {
+      ...agg,
+      foodCostPct:
+        agg.salesTotal > 0 ? Number(((agg.foodCostTotal / agg.salesTotal) * 100).toFixed(1)) : 0,
+      salesPerHour: agg.clockHours > 0 ? agg.salesTotal / agg.clockHours : 0,
+      avgKitchenMinutes:
+        agg.kitchenCentersWithData > 0
+          ? Number((agg.kitchenSum / agg.kitchenCentersWithData).toFixed(1))
+          : null,
+    };
   }, [metricsByCenter]);
 
   const maxSales = useMemo(
@@ -373,14 +462,18 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
     const defaultName =
       accessibleCenters.find((c) => c.id === defaultCenterId)?.name || 'Casa Central';
     return clocksInRange.filter((r) => {
-      const cid = r.centerId || defaultCenterId || 'default';
-      if (clockCenterFilter !== 'ALL' && cid !== clockCenterFilter) return false;
+      const inCid = r.checkInCenterId || r.centerId || defaultCenterId || 'default';
+      const outCid = r.checkOutCenterId;
+      if (clockCenterFilter !== 'ALL' && inCid !== clockCenterFilter && outCid !== clockCenterFilter) {
+        return false;
+      }
       if (clockSearch.trim()) {
         const q = clockSearch.toLowerCase();
         return (
           r.employeeName.toLowerCase().includes(q) ||
           r.dni.toLowerCase().includes(q) ||
-          (r.centerName || defaultName).toLowerCase().includes(q)
+          (r.checkInCenterName || r.centerName || defaultName).toLowerCase().includes(q) ||
+          (r.checkOutCenterName || '').toLowerCase().includes(q)
         );
       }
       return true;
@@ -389,17 +482,32 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
 
   const handleExportClocksCSV = () => {
     if (filteredClockDetail.length === 0) return;
-    const headers = ['DNI', 'Empleado', 'Concesion', 'Entrada', 'Salida', 'Horas', 'Costo', 'Estado'];
-    const rows = filteredClockDetail.map((r) => [
-      r.dni,
-      `"${r.employeeName}"`,
-      `"${r.centerName || 'Casa Central'}"`,
-      r.checkIn,
-      r.checkOut || '',
-      r.hoursWorked || 0,
-      r.totalCost || 0,
-      r.state,
-    ]);
+    const headers = [
+      'DNI',
+      'Empleado',
+      'Concesion Entrada',
+      'Concesion Salida',
+      'Entrada',
+      'Salida',
+      'Horas',
+      'Costo',
+      'Estado',
+    ];
+    const rows = filteredClockDetail.map((r) => {
+      const inName = r.checkInCenterName || r.centerName || 'Casa Central';
+      const outName = r.checkOut ? r.checkOutCenterName || inName : 'En curso';
+      return [
+        r.dni,
+        `"${r.employeeName}"`,
+        `"${inName}"`,
+        `"${outName}"`,
+        r.checkIn,
+        r.checkOut || '',
+        r.hoursWorked || 0,
+        r.totalCost || 0,
+        r.state,
+      ];
+    });
     const csv = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csv));
@@ -534,7 +642,7 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
       </div>
 
       {/* Global Consolidated KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-[10px] font-extrabold uppercase tracking-wider">Ventas Período</span>
@@ -592,12 +700,38 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider">Horas Personal</span>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider">Food Cost %</span>
+            <Percent className="w-4 h-4 text-amber-500" />
+          </div>
+          <p className="text-lg font-black text-slate-900 font-mono mt-1">
+            {totals.foodCostPct}%
+          </p>
+          <p className="text-[10px] text-slate-500 mt-0.5">
+            Costo: {fmtMoney(totals.foodCostTotal)}
+          </p>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-400">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider">Cocina KDS</span>
+            <Flame className="w-4 h-4 text-orange-500" />
+          </div>
+          <p className="text-lg font-black text-slate-900 font-mono mt-1">
+            {totals.avgKitchenMinutes != null ? `${totals.avgKitchenMinutes} min` : '—'}
+          </p>
+          <p className="text-[10px] text-slate-500 mt-0.5">Tiempo prom. despacho</p>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-400">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider">Horas / Venta·h</span>
             <Users className="w-4 h-4 text-violet-500" />
           </div>
           <p className="text-lg font-black text-slate-900 font-mono mt-1">{totals.clockHours} hs</p>
           <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-            {totals.openClocksCount} trabajando ahora
+            {totals.salesPerHour > 0
+              ? `${fmtMoney(totals.salesPerHour)}/h · ${totals.openClocksCount} activos`
+              : `${totals.openClocksCount} trabajando ahora`}
           </p>
         </div>
       </div>
@@ -628,12 +762,12 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3">Concesión</th>
                   <th className="px-4 py-3 text-right">Ventas</th>
-                  <th className="px-4 py-3 text-right">Ticket Prom.</th>
-                  <th className="px-4 py-3 text-right">Gastos</th>
-                  <th className="px-4 py-3 text-right">Margen</th>
+                  <th className="px-4 py-3 text-right">Ticket / Food Cost</th>
+                  <th className="px-4 py-3 text-right">Gastos / Margen</th>
                   <th className="px-4 py-3 text-right">Caja Activa</th>
+                  <th className="px-4 py-3 text-center">KDS Prom.</th>
                   <th className="px-4 py-3 text-center">Stock Bajo</th>
-                  <th className="px-4 py-3 text-center">Horas / Activos</th>
+                  <th className="px-4 py-3 text-center">Horas / Venta·h</th>
                   <th className="px-4 py-3 text-right">Acción</th>
                 </tr>
               </thead>
@@ -679,23 +813,24 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                         </div>
                       </td>
 
-                      <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-700">
-                        {fmtMoney(m.avgTicket)}
+                      <td className="px-4 py-3.5 text-right font-mono">
+                        <div className="font-bold text-slate-800">{fmtMoney(m.avgTicket)}</div>
+                        <div className="text-[10px] font-sans font-bold text-amber-700">
+                          FC: {m.foodCostPct}%
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5 text-right font-mono">
-                        <div className="font-bold text-rose-700">{fmtMoney(m.expensesTotal)}</div>
-                        {m.expensesPending > 0 && (
-                          <div className="text-[10px] text-amber-600 font-sans">
-                            Pend: {fmtMoney(m.expensesPending)}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3.5 text-right font-mono font-black">
-                        <span className={m.netMargin >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                        <div
+                          className={`font-black ${
+                            m.netMargin >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
                           {fmtMoney(m.netMargin)}
-                        </span>
+                        </div>
+                        <div className="text-[10px] text-rose-600 font-sans">
+                          Gastos: {fmtMoney(m.expensesTotal)}
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5 text-right font-mono">
@@ -709,6 +844,27 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                             'Cerrada'
                           )}
                         </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 text-center font-mono">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                            m.avgKitchenMinutes == null
+                              ? 'bg-slate-50 text-slate-400 border-slate-200'
+                              : m.avgKitchenMinutes <= 15
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : m.avgKitchenMinutes <= 25
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {m.avgKitchenMinutes != null ? `${m.avgKitchenMinutes}m` : '—'}
+                        </span>
+                        {m.kitchenBatchesCount > 0 && (
+                          <span className="block text-[10px] font-sans text-slate-400 mt-0.5">
+                            {m.kitchenBatchesCount} lotes
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 text-center">
@@ -725,8 +881,11 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
 
                       <td className="px-4 py-3.5 text-center font-mono">
                         <div className="font-bold text-slate-800">{m.clockHours} hs</div>
+                        <div className="text-[10px] font-sans font-semibold text-indigo-700">
+                          {m.salesPerHour > 0 ? `${fmtMoney(m.salesPerHour)}/h` : '—'}
+                        </div>
                         {m.openClocksCount > 0 && (
-                          <span className="text-[10px] font-sans font-bold text-emerald-600">
+                          <span className="text-[10px] font-sans font-bold text-emerald-600 block">
                             {m.openClocksCount} en turno
                           </span>
                         )}
@@ -892,7 +1051,7 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                 <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-2.5">Empleado</th>
-                    <th className="px-4 py-2.5">Concesión</th>
+                    <th className="px-4 py-2.5">Lugares de Marcación</th>
                     <th className="px-4 py-2.5">Entrada</th>
                     <th className="px-4 py-2.5">Salida</th>
                     <th className="px-4 py-2.5 text-right">Horas</th>
@@ -907,38 +1066,67 @@ export const MultiCenterMonitorView: React.FC<MultiCenterMonitorViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    filteredClockDetail.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5">
-                          <span className="font-bold text-slate-900">{r.employeeName}</span>
-                          <span className="text-[10px] text-slate-400 font-mono ml-1.5">({r.dni})</span>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
-                            <MapPin className="w-3 h-3 text-amber-500" />
-                            {r.centerName || 'Casa Central'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-slate-700">{r.checkIn}</td>
-                        <td className="px-4 py-2.5 font-mono text-slate-600">{r.checkOut || 'En curso'}</td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
-                          {r.hoursWorked != null ? `${r.hoursWorked} hs` : '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                              r.state === 'Abierta'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : r.state === 'Corregida'
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-sky-50 text-sky-700 border-sky-200'
-                            }`}
-                          >
-                            {r.state}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                    filteredClockDetail.map((r) => {
+                      const inName = r.checkInCenterName || r.centerName || 'Casa Central';
+                      const outName = r.checkOut ? r.checkOutCenterName || inName : null;
+                      const isCross = Boolean(
+                        outName && outName.toLowerCase() !== inName.toLowerCase()
+                      );
+
+                      return (
+                        <tr key={r.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5">
+                            <span className="font-bold text-slate-900">{r.employeeName}</span>
+                            <span className="text-[10px] text-slate-400 font-mono ml-1.5">
+                              ({r.dni})
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl border text-[11px] font-bold ${
+                                isCross
+                                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <MapPin
+                                className={`w-3 h-3 shrink-0 ${
+                                  isCross ? 'text-amber-600' : 'text-amber-500'
+                                }`}
+                              />
+                              <span>
+                                Entrada: <strong>{inName}</strong> — Salida:{' '}
+                                {outName ? (
+                                  <strong>{outName}</strong>
+                                ) : (
+                                  <span className="italic font-normal text-amber-700">Pendiente</span>
+                                )}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-700">{r.checkIn}</td>
+                          <td className="px-4 py-2.5 font-mono text-slate-600">
+                            {r.checkOut || 'En curso'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
+                            {r.hoursWorked != null ? `${r.hoursWorked} hs` : '—'}
+                          </td>
+                          <td className="px-4 py-2.5 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                r.state === 'Abierta'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : r.state === 'Corregida'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200'
+                              }`}
+                            >
+                              {r.state}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

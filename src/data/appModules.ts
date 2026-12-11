@@ -42,6 +42,14 @@ export const APP_MODULES: AppModuleDefinition[] = [
     centerScope: 'single',
   },
   {
+    key: 'traslados',
+    label: 'Traslados entre Concesiones',
+    description: 'Envío y recepción de materias primas con trazabilidad de stock entre centros',
+    sectionId: 'gestion_operativa',
+    sectionLabel: 'Gestión Operativa',
+    centerScope: 'consolidable',
+  },
+  {
     key: 'producciones',
     label: 'Producciones',
     description: 'Preparaciones internas, recetas de insumos y costos',
@@ -286,7 +294,11 @@ export function resolveEffectiveModuleLevel(
 ): EffectiveModuleLevel {
   if (isSuperAdmin) return 'edit';
 
-  const baseLevel: EffectiveModuleLevel = profileAccess?.[moduleKey] || 'none';
+  const baseLevel: EffectiveModuleLevel =
+    profileAccess?.[moduleKey] ||
+    (moduleKey === 'traslados' && profileAccess?.[moduleKey] === undefined
+      ? profileAccess?.items || 'none'
+      : 'none');
   const extraLevel: EffectiveModuleLevel = extraPermissions?.[moduleKey] || 'none';
 
   return MODULE_LEVEL_RANK[extraLevel] >= MODULE_LEVEL_RANK[baseLevel]

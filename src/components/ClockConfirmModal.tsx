@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogIn, LogOut, CheckCircle2, X, Clock, User, ShieldCheck } from 'lucide-react';
+import { LogIn, LogOut, CheckCircle2, X, Clock, MapPin, ArrowRight } from 'lucide-react';
 
 interface ClockConfirmModalProps {
   isOpen: boolean;
@@ -8,6 +8,8 @@ interface ClockConfirmModalProps {
   dni: string;
   position?: string;
   checkInTime?: string;
+  checkInCenterName?: string;
+  currentCenterName?: string;
   currentTimeStr: string;
   onConfirm: () => void;
   onClose: () => void;
@@ -20,6 +22,8 @@ export const ClockConfirmModal: React.FC<ClockConfirmModalProps> = ({
   dni,
   position,
   checkInTime,
+  checkInCenterName,
+  currentCenterName,
   currentTimeStr,
   onConfirm,
   onClose,
@@ -27,6 +31,9 @@ export const ClockConfirmModal: React.FC<ClockConfirmModalProps> = ({
   if (!isOpen) return null;
 
   const isEntry = type === 'in';
+  const entryPlace = checkInCenterName || 'Casa Central';
+  const currentPlace = currentCenterName || 'Casa Central';
+  const isCrossCenter = !isEntry && entryPlace.toLowerCase() !== currentPlace.toLowerCase();
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
@@ -99,11 +106,35 @@ export const ClockConfirmModal: React.FC<ClockConfirmModalProps> = ({
               </span>
             </div>
 
+            <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+              <span className="text-slate-500 font-medium">
+                Lugar de {isEntry ? 'Ingreso' : 'Salida'}:
+              </span>
+              <span className="inline-flex items-center gap-1 font-extrabold text-xs text-slate-900">
+                <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>{currentPlace}</span>
+              </span>
+            </div>
+
             {!isEntry && checkInTime && (
               <div className="flex items-center justify-between pt-2 border-t border-indigo-200/70">
                 <span className="text-slate-500 font-medium">Entrada Registrada:</span>
-                <span className="font-mono font-bold text-xs text-slate-700">
+                <span className="font-mono font-bold text-xs text-slate-700 text-right">
                   {checkInTime.substring(11)} hs ({checkInTime.substring(0, 10)})
+                  <span className="block font-sans text-[10px] font-extrabold text-amber-800">
+                    en {entryPlace}
+                  </span>
+                </span>
+              </div>
+            )}
+
+            {isCrossCenter && (
+              <div className="mt-2 p-2.5 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 flex-wrap">
+                <span>Jornada ligada entre concesiones:</span>
+                <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-lg border border-amber-200">
+                  <span>{entryPlace}</span>
+                  <ArrowRight className="w-3 h-3 text-amber-600" />
+                  <span>{currentPlace}</span>
                 </span>
               </div>
             )}

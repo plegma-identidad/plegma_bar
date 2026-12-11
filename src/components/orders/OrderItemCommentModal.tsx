@@ -10,12 +10,49 @@ interface OrderItemCommentModalProps {
   onSaveComment: (itemId: string, comment?: string) => void;
 }
 
+const QUICK_COMMENT_PRESETS = [
+  'Sin sal',
+  'Sin cebolla',
+  'A punto',
+  'Bien cocido',
+  'Jugoso',
+  'Salsa aparte',
+  'Con hielo',
+  'Sin hielo',
+  'Para compartir',
+  'Para llevar',
+];
+
 export const OrderItemCommentModal: React.FC<OrderItemCommentModalProps> = ({
   item,
   onClose,
   onSaveComment,
 }) => {
   const [comment, setComment] = useState<string>(item.lineComment || '');
+
+  const parsedParts = comment
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const isPresetActive = (preset: string) =>
+    parsedParts.some((p) => p.toLowerCase() === preset.toLowerCase());
+
+  const handleTogglePreset = (preset: string) => {
+    setComment((prev) => {
+      const parts = prev
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const existsIdx = parts.findIndex((p) => p.toLowerCase() === preset.toLowerCase());
+      if (existsIdx >= 0) {
+        parts.splice(existsIdx, 1);
+      } else {
+        parts.push(preset);
+      }
+      return parts.join(', ');
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,19 +106,28 @@ export const OrderItemCommentModal: React.FC<OrderItemCommentModalProps> = ({
           </FormField>
 
           {/* Quick presets */}
-          <div className="space-y-1.5 pt-1">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">Sugerencias rápidas:</span>
+          <div className="space-y-2 pt-1">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+              Notas rápidas (tocá para activar/quitar):
+            </span>
             <div className="flex flex-wrap gap-1.5">
-              {['Sin cebolla', 'Sin sal', 'Punto medio', 'Bien cocido', 'Salsa aparte', 'Sin Hielo', 'Para llevar'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setComment((prev) => (prev ? `${prev}, ${preset}` : preset))}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 hover:text-amber-900 border border-slate-200 text-xs font-bold text-slate-700 transition-colors"
-                >
-                  +{preset}
-                </button>
-              ))}
+              {QUICK_COMMENT_PRESETS.map((preset) => {
+                const active = isPresetActive(preset);
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleTogglePreset(preset)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      active
+                        ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-2xs'
+                        : 'bg-slate-100 hover:bg-amber-50 hover:text-amber-900 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {active ? `✓ ${preset}` : `+ ${preset}`}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

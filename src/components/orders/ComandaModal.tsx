@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { X, Printer, Clock, FileText, CheckCircle2 } from 'lucide-react';
+import { X, Printer, Clock, FileText, CheckCircle2, Edit } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { SaleOrder } from '../../types';
 
@@ -8,12 +8,19 @@ interface ComandaModalProps {
   order: SaleOrder;
   onClose: () => void;
   onConfirmSendComanda?: () => void;
+  onEditOrder?: (order: SaleOrder) => void;
 }
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0 }).format(n);
 
-export const ComandaModal: React.FC<ComandaModalProps> = ({ order, onClose, onConfirmSendComanda }) => {
+export const ComandaModal: React.FC<ComandaModalProps> = ({
+  order,
+  onClose,
+  onConfirmSendComanda,
+  onEditOrder,
+}) => {
+  const canEdit = Boolean(onEditOrder) && order.status !== 'Facturado' && order.status !== 'Cancelado';
   const handlePrint = async () => {
     if (onConfirmSendComanda) {
       await onConfirmSendComanda();
@@ -168,13 +175,30 @@ export const ComandaModal: React.FC<ComandaModalProps> = ({ order, onClose, onCo
         </div>
 
         {/* Action Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 print:hidden">
-          <Button type="button" variant="outline" onClick={onClose}>
+        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Cerrar
           </Button>
-          <Button type="button" variant="primary" leftIcon={<Printer className="w-4 h-4" />} onClick={handlePrint}>
-            Imprimir & Enviar Comanda (A05)
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit && onEditOrder && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Edit className="w-4 h-4" />}
+                onClick={() => {
+                  onClose();
+                  onEditOrder(order);
+                }}
+                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black"
+              >
+                Editar / Agregar productos
+              </Button>
+            )}
+            <Button type="button" variant="primary" size="sm" leftIcon={<Printer className="w-4 h-4" />} onClick={handlePrint}>
+              Imprimir & Enviar Comanda
+            </Button>
+          </div>
         </div>
       </div>
     </div>

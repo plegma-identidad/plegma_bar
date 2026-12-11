@@ -296,6 +296,7 @@ export interface UserProfile {
 export type AppModuleKey =
   | 'kanban'
   | 'items'
+  | 'traslados'
   | 'producciones'
   | 'ventas_carta'
   | 'ventas_combos'
@@ -356,6 +357,8 @@ export interface Organization {
   createdAt?: string;
 }
 
+export type ConcessionType = 'Propia' | 'Concesión' | 'Franquicia';
+
 export interface Center {
   id: string;
   organizationId: string;
@@ -367,6 +370,66 @@ export interface Center {
   isDefault: boolean;
   active: boolean;
   createdAt?: string;
+
+  // Tipo de concesión y datos fiscales (con herencia desde Casa Central)
+  concessionType?: ConcessionType;
+  royaltyPercent?: number;
+  inheritsFiscalFromOrg?: boolean;
+  fiscalLegalName?: string;
+  fiscalTradeName?: string;
+  fiscalCuit?: string;
+  fiscalTaxCondition?: string;
+  fiscalPosNumber?: string;
+  fiscalAddress?: string;
+}
+
+export type CenterOverrideItemType = 'sale_product' | 'combo';
+
+export interface CenterProductOverride {
+  id: string;
+  centerId: string;
+  itemType: CenterOverrideItemType;
+  productId: string;
+  isAvailable: boolean;
+  priceOverride: number | null;
+  updatedAt?: string;
+}
+
+export type StockTransferStatus = 'En tránsito' | 'Recibido' | 'Anulado';
+
+export interface StockTransferItem {
+  id: string;
+  transferId?: string;
+  itemId: string;
+  itemCode?: string;
+  itemName: string;
+  unit: string;
+  quantitySent: number;
+  quantityReceived?: number;
+  unitCost: number;
+  subtotalCost: number;
+  notes?: string;
+}
+
+export interface StockTransfer {
+  id: string;
+  transferNumber: number;
+  fromCenterId: string;
+  toCenterId: string;
+  status: StockTransferStatus;
+  notes?: string;
+  estimatedTotalCost: number;
+  sentByUserId?: string;
+  sentByUserName?: string;
+  sentAt: string;
+  receivedByUserId?: string;
+  receivedByUserName?: string;
+  receivedAt?: string;
+  cancelledByUserName?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+  createdAt: string;
+  items: StockTransferItem[];
 }
 
 export interface AppUser {
@@ -609,6 +672,10 @@ export interface ClockRecord {
   notes?: string;
   centerId?: string;
   centerName?: string;
+  checkInCenterId?: string;
+  checkInCenterName?: string;
+  checkOutCenterId?: string;
+  checkOutCenterName?: string;
 }
 
 export type AdvanceStatus = 'Pendiente' | 'En descuento' | 'Descontado' | 'Anulado';
@@ -1126,7 +1193,13 @@ export interface SaleOrder {
 
 export type KitchenBatchStatus = 'Pendiente' | 'En preparación' | 'Listo' | 'Entregado' | 'Cancelado';
 
-export type KitchenItemStatus = 'Activo' | 'Cancelado' | 'Modificado';
+export type KitchenItemStatus =
+  | 'Activo'
+  | 'Pendiente'
+  | 'En preparación'
+  | 'Listo'
+  | 'Cancelado'
+  | 'Modificado';
 
 export interface KitchenBatchItem {
   id: string;
@@ -1172,6 +1245,8 @@ export interface KitchenBatch {
   totalMinutes?: number;
 
   items: KitchenBatchItem[];
+  mergedBatchIds?: string[];       // IDs de lotes combinados en la misma tarjeta de mesa/pedido
+  orderNumbers?: number[];         // Números de comanda si una mesa agrupa más de un lote activo
 }
 
 export interface ConsolidatedProductionItem {

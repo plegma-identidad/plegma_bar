@@ -22,6 +22,7 @@ import {
   Flame,
   MapPin,
   Activity,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 export interface NavSubItem {
@@ -58,6 +59,13 @@ export const NAV_SECTIONS: NavSection[] = [
         shortLabel: 'Insumos',
         description: 'Catálogo de insumos, límites & precios',
         icon: Package,
+      },
+      {
+        id: 'traslados',
+        label: 'Traslados entre Concesiones',
+        shortLabel: 'Traslados',
+        description: 'Envío, recepción & trazabilidad de stock entre centros',
+        icon: ArrowLeftRight,
       },
       {
         id: 'producciones',

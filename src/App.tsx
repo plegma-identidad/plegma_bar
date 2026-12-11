@@ -8,6 +8,7 @@ import { LoginView } from './components/LoginView';
 import { PasswordChangeView } from './components/PasswordChangeView';
 import { CenterSelectorView } from './components/CenterSelectorView';
 import { MultiCenterMonitorView } from './components/centers/MultiCenterMonitorView';
+import { StockTransfersView } from './components/centers/StockTransfersView';
 import { getModuleCenterScope, isAppModuleKey } from './data/appModules';
 import plegmaLogo from './assets/logo-plegma.png';
 import { Navbar } from './components/Navbar';
@@ -368,6 +369,8 @@ function MainLayout() {
         {currentTab === 'gastos' && <ExpensesView />}
 
         {currentTab === 'items' && <ItemMasterView />}
+
+        {currentTab === 'traslados' && <StockTransfersView />}
 
         {currentTab === 'producciones' && <ProductionsView />}
 
