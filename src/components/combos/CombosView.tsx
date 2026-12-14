@@ -53,6 +53,20 @@ export const CombosView: React.FC = () => {
   const [detailCombo, setDetailCombo] = useState<Combo | null>(null);
   const [comboToDelete, setComboToDelete] = useState<Combo | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [brokenImageUrls, setBrokenImageUrls] = useState<Record<string, boolean>>({});
+  const [recoveredImageById, setRecoveredImageById] = useState<Record<string, string>>({});
+  const [recoveryTriedById, setRecoveryTriedById] = useState<Record<string, boolean>>({});
+
+  const handleComboImageError = async (combo: Combo, failedUrl: string) => {
+    setBrokenImageUrls((prev) => ({ ...prev, [failedUrl]: true }));
+    if (combo.code && !recoveryTriedById[combo.id]) {
+      setRecoveryTriedById((prev) => ({ ...prev, [combo.id]: true }));
+      const files = await storageService.getComboFiles(combo.code);
+      if (files.imageUrl && files.imageUrl !== failedUrl) {
+        setRecoveredImageById((prev) => ({ ...prev, [combo.id]: files.imageUrl! }));
+      }
+    }
+  };
 
   // Categorías únicas
   const categories = useMemo(() => {
@@ -366,16 +380,24 @@ export const CombosView: React.FC = () => {
               >
                 {/* Imagen del Combo */}
                 <div className="aspect-16/10 bg-slate-100 relative overflow-hidden flex items-center justify-center">
-                  {combo.imageUrl ? (
+                  {(recoveredImageById[combo.id] || combo.imageUrl) &&
+                  !brokenImageUrls[(recoveredImageById[combo.id] || combo.imageUrl)!] ? (
                     <img
-                      src={combo.imageUrl}
+                      src={(recoveredImageById[combo.id] || combo.imageUrl)!}
                       alt={combo.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      onError={() =>
+                        handleComboImageError(combo, (recoveredImageById[combo.id] || combo.imageUrl)!)
+                      }
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-300 p-4">
-                      <Layers className="w-10 h-10 mb-1" />
-                      <span className="text-[10px] font-bold text-slate-400">Sin foto</span>
+                    <div className="flex flex-col items-center justify-center text-slate-300 p-4 gap-1">
+                      <Layers className="w-10 h-10 mb-0.5" />
+                      <span className="text-[10px] font-bold text-slate-400">
+                        {combo.imageUrl && brokenImageUrls[combo.imageUrl]
+                          ? 'Sin foto en Storage'
+                          : 'Sin foto'}
+                      </span>
                     </div>
                   )}
 

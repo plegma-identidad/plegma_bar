@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCenters } from '../../context/CenterContext';
-import { kitchenService } from '../../services/kitchenService';
+import { kitchenService, getBatchCycleMinutes } from '../../services/kitchenService';
 import {
   KitchenBatch,
   KitchenBatchItem,
@@ -15,8 +15,15 @@ import {
   parseAdditionBadge,
 } from './KitchenCard';
 import { ProductionConsolidatedModal } from './ProductionConsolidatedModal';
+import { KitchenIndicatorsPanel, getKitchenSemaphore } from './KitchenIndicatorsPanel';
+import { ConfigManagerModal } from '../ui/ConfigManagerModal';
+import { OfflineSyncBanner } from '../ui/OfflineSyncBanner';
+import { offlineSyncService, isLikelyNetworkError } from '../../services/offlineSyncService';
 import {
   Flame,
+  BarChart3,
+  Settings,
+  ChefHat,
   Clock,
   Play,
   Layers,
@@ -47,13 +54,119 @@ interface KitchenDisplayViewProps {
 }
 
 export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNavigateToPos }) => {
-  const { currentUser, showToast } = useApp();
-  const { activeCenterId } = useCenters();
+  const { currentUser, saleProducts, kitchens, setKitchens, showToast } = useApp();
+  const { activeCenterId, accessibleCenters, canUseConsolidatedView } = useCenters();
 
   const [batches, setBatches] = useState<KitchenBatch[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [isProcessingCardId, setIsProcessingCardId] = useState<string | null>(null);
+
+  // Monitor por Cocina (Maestro de Cocinas) + persistencia local por pantalla/tablet
+  const [selectedKitchen, setSelectedKitchen] = useState<string>(() => {
+    try {
+      return localStorage.getItem('plegma_kds_selected_kitchen') || 'TODAS';
+    } catch {
+      return 'TODAS';
+    }
+  });
+  const [isKitchenMasterOpen, setIsKitchenMasterOpen] = useState<boolean>(false);
+
+  const handleSelectKitchen = useCallback((kitchenName: string) => {
+    setSelectedKitchen(kitchenName);
+    setSelectedCardIds([]);
+    try {
+      localStorage.setItem('plegma_kds_selected_kitchen', kitchenName);
+    } catch {
+      // ignorar si storage no disponible
+    }
+  }, []);
+
+  const activeKitchenOptions = useMemo(
+    () => (kitchens || []).filter((k) => k.active !== false),
+    [kitchens]
+  );
+
+  // Resuelve a qué cocina del Maestro de Cocinas pertenece un ítem del KDS según Maestro de Carta
+  const resolveItemKitchen = useCallback(
+    (item: KitchenBatchItem): string => {
+      const byId = item.productId
+        ? (saleProducts || []).find((p) => p.id === item.productId)
+        : undefined;
+      if (byId?.kitchenName) return byId.kitchenName.trim();
+
+      const normName = (item.productName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const byName = (saleProducts || []).find(
+        (p) => p.name && p.name.trim().replace(/\s+/g, ' ').toLowerCase() === normName
+      );
+      if (byName?.kitchenName) return byName.kitchenName.trim();
+
+      return '';
+    },
+    [saleProducts]
+  );
+
+  // Panel de Indicadores KDS (Diario / Semanal / Mensual + Paretos con filtro por cocina)
+  const [showIndicators, setShowIndicators] = useState<boolean>(false);
+  const [metricsBatches, setMetricsBatches] = useState<KitchenBatch[]>([]);
+  const [isLoadingMetrics, setIsLoadingMetrics] = useState<boolean>(false);
+  const [metricsCenterId, setMetricsCenterId] = useState<string | 'ALL'>(() =>
+    activeCenterId ? activeCenterId : 'ALL'
+  );
+
+  useEffect(() => {
+    if (activeCenterId) {
+      setMetricsCenterId(activeCenterId);
+    } else if (accessibleCenters.length > 0) {
+      setMetricsCenterId(canUseConsolidatedView ? 'ALL' : accessibleCenters[0].id);
+    }
+  }, [activeCenterId, accessibleCenters, canUseConsolidatedView]);
+
+  const loadMetricsBatches = useCallback(
+    async (silent = false) => {
+      if (!silent) setIsLoadingMetrics(true);
+      try {
+        const now = new Date();
+        const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+        const data = await kitchenService.getMetricsBatches({
+          sinceIso: since.toISOString(),
+          centerId: metricsCenterId,
+        });
+        setMetricsBatches(data);
+      } catch (err) {
+        console.error('Error al cargar indicadores KDS:', err);
+      } finally {
+        if (!silent) setIsLoadingMetrics(false);
+      }
+    },
+    [metricsCenterId]
+  );
+
+  const todaySemaphoreBadge = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayList = metricsBatches.filter((b) => {
+      const ts = new Date(b.finishedAt || b.createdAt).getTime();
+      if (Number.isNaN(ts) || ts < startOfToday) return false;
+      if (selectedKitchen !== 'TODAS') {
+        return (b.items || []).some(
+          (it) =>
+            it.itemStatus !== 'Cancelado' &&
+            resolveItemKitchen(it).toLowerCase() === selectedKitchen.toLowerCase()
+        );
+      }
+      return true;
+    });
+    if (todayList.length === 0) {
+      return { avg: null as number | null, sem: getKitchenSemaphore(null) };
+    }
+    const avg = Number(
+      (
+        todayList.reduce((acc, b) => acc + getBatchCycleMinutes(b), 0) / todayList.length
+      ).toFixed(1)
+    );
+    return { avg, sem: getKitchenSemaphore(avg) };
+  }, [metricsBatches, selectedKitchen, resolveItemKitchen]);
 
   // Filtros y modo de visualización
   const [channelFilter, setChannelFilter] = useState<'TODOS' | 'SALON' | 'TAKEAWAY' | 'DELIVERY'>('TODOS');
@@ -83,9 +196,25 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
   const containerRef = useRef<HTMLDivElement>(null);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
-  // Carga de lotes activos de cocina
+  // Carga de lotes activos de cocina (con respaldo en memoria local Offline-First)
   const loadBatches = useCallback(
     async (silent = false) => {
+      const status = offlineSyncService.getStatus(activeCenterId || undefined);
+      const isOfflineNow =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) || !status.isOnline;
+
+      if (isOfflineNow || status.pendingCount > 0) {
+        const snap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+        if (snap?.kitchenBatches) {
+          const sortedLocal = [...snap.kitchenBatches].sort(
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          );
+          setBatches(sortedLocal);
+        }
+        if (!silent) setIsLoading(false);
+        if (isOfflineNow) return;
+      }
+
       if (!silent) setIsLoading(true);
       try {
         const data = await kitchenService.getBatches({ activeOnly: true });
@@ -93,28 +222,69 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
         );
         setBatches(sorted);
+        offlineSyncService.saveSnapshotPatch(
+          { kitchenBatches: sorted },
+          activeCenterId || undefined
+        );
       } catch (err) {
         console.error('Error al cargar lotes de cocina:', err);
-        if (!silent) showToast('Error al actualizar pedidos de cocina.', 'danger');
+        if (isLikelyNetworkError(err)) {
+          offlineSyncService.markOffline();
+          const snap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+          if (snap?.kitchenBatches) {
+            setBatches(snap.kitchenBatches);
+          }
+        } else if (!silent) {
+          showToast('Error al actualizar pedidos de cocina.', 'danger');
+        }
       } finally {
         if (!silent) setIsLoading(false);
       }
     },
-    [showToast]
+    [activeCenterId, showToast]
   );
 
-  // Montaje: carga inicial + suscripción por eventos
+  // Montaje: hidratación local inmediata + carga inicial + suscripción a Supabase y cambios offline/otra pestaña
   useEffect(() => {
+    const initialSnap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+    if (initialSnap?.kitchenBatches?.length) {
+      setBatches(initialSnap.kitchenBatches);
+    }
+
     loadBatches();
+    loadMetricsBatches(true);
 
     const unsubscribe = kitchenService.subscribeToChanges(() => {
       loadBatches(true);
+      loadMetricsBatches(true);
+    });
+
+    const unsubscribeOffline = offlineSyncService.subscribeData((ev) => {
+      if (activeCenterId && ev.centerId !== activeCenterId) return;
+      if (ev.type === 'SYNC_COMPLETED') {
+        loadBatches(true);
+        loadMetricsBatches(true);
+      } else if (ev.type === 'SNAPSHOT_UPDATED') {
+        const st = offlineSyncService.getStatus(activeCenterId || undefined);
+        if (!st.isOnline || st.pendingCount > 0) {
+          const snap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+          if (snap?.kitchenBatches) {
+            setBatches(snap.kitchenBatches);
+          }
+        }
+      }
     });
 
     return () => {
       unsubscribe();
+      unsubscribeOffline();
     };
-  }, [activeCenterId, loadBatches]);
+  }, [activeCenterId, loadBatches, loadMetricsBatches]);
+
+  // Recargar métricas al cambiar el filtro de cocina
+  useEffect(() => {
+    loadMetricsBatches();
+  }, [loadMetricsBatches]);
 
   // Resolución de pantalla
   useEffect(() => {
@@ -268,9 +438,51 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
     );
   }, [batches]);
 
+  // Conteo de pedidos activos por cocina (para los badges de la barra de Monitores por Cocina)
+  const orderCountByKitchen = useMemo(() => {
+    const counts = new Map<string, number>();
+    activeKitchenOptions.forEach((k) => counts.set(k.name.toLowerCase(), 0));
+    unifiedBatches.forEach((b) => {
+      const kitchensInBatch = new Set<string>();
+      b.items.forEach((it) => {
+        const eff = getEffectiveItemStatus(it, b.status);
+        if (eff === 'Cancelado' || eff === 'Listo') return;
+        const kName = resolveItemKitchen(it).toLowerCase();
+        if (kName) kitchensInBatch.add(kName);
+      });
+      kitchensInBatch.forEach((kKey) => {
+        counts.set(kKey, (counts.get(kKey) || 0) + 1);
+      });
+    });
+    return counts;
+  }, [unifiedBatches, activeKitchenOptions, resolveItemKitchen]);
+
+  // Tarjetas filtradas por Monitor de Cocina seleccionado (solo pedidos con productos de esa cocina, mostrando solo sus ítems)
+  const kitchenScopedBatches = useMemo<KitchenBatch[]>(() => {
+    if (selectedKitchen === 'TODAS') return unifiedBatches;
+    const targetLower = selectedKitchen.toLowerCase();
+    return unifiedBatches
+      .map((b) => {
+        const matchingItems = b.items.filter(
+          (it) => resolveItemKitchen(it).toLowerCase() === targetLower
+        );
+        if (matchingItems.length === 0) return null;
+        const hasPendingForThisKitchen = matchingItems.some((it) => {
+          const eff = getEffectiveItemStatus(it, b.status);
+          return eff !== 'Cancelado' && eff !== 'Listo';
+        });
+        if (!hasPendingForThisKitchen) return null;
+        return {
+          ...b,
+          items: matchingItems,
+        };
+      })
+      .filter(Boolean) as KitchenBatch[];
+  }, [unifiedBatches, selectedKitchen, resolveItemKitchen]);
+
   // Filtrado manteniendo orden cronológico estricto
   const filteredBatches = useMemo(() => {
-    return unifiedBatches.filter((b) => {
+    return kitchenScopedBatches.filter((b) => {
       if (statusFilter === 'Pendiente') {
         const hasPendingItems = b.items.some(
           (it) => getEffectiveItemStatus(it, b.status) === 'Pendiente'
@@ -304,7 +516,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
 
       return true;
     });
-  }, [unifiedBatches, channelFilter, statusFilter, searchQuery]);
+  }, [kitchenScopedBatches, channelFilter, statusFilter, searchQuery]);
 
   // Consolidado calculado sobre las tarjetas filtradas activas
   const sidebarConsolidatedItems = useMemo(
@@ -328,10 +540,10 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
     return found ? new Set(found.batchIds) : null;
   }, [highlightedConsolidatedKey, sidebarConsolidatedItems]);
 
-  // Tarjeta abierta en el modal de detalle ampliado (siempre sincronizada con datos actuales)
+  // Tarjeta abierta en el modal de detalle ampliado (siempre sincronizada con datos actuales y cocina filtrada)
   const detailBatch = useMemo(
-    () => (detailCardId ? unifiedBatches.find((b) => b.id === detailCardId) || null : null),
-    [detailCardId, unifiedBatches]
+    () => (detailCardId ? kitchenScopedBatches.find((b) => b.id === detailCardId) || null : null),
+    [detailCardId, kitchenScopedBatches]
   );
 
   // Detectar si hay más comandas fuera de la pantalla (debajo del scroll visible)
@@ -366,12 +578,68 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
     setIsProcessingCardId(card.id);
     try {
       const targetIds = card.mergedBatchIds && card.mergedBatchIds.length > 0 ? card.mergedBatchIds : [card.id];
-      const res = await kitchenService.startMultipleBatches(
-        targetIds,
-        currentUser?.id,
-        currentUser?.name || 'Cocinero'
-      );
-      if (res.success) {
+      const nowIso = new Date().toISOString();
+      const isOfflineMode =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+        targetIds.some((id) => id.startsWith('offline-'));
+
+      let remoteSuccess = false;
+      let remoteMsg = '';
+      if (!isOfflineMode) {
+        try {
+          const res = await kitchenService.startMultipleBatches(
+            targetIds,
+            currentUser?.id,
+            currentUser?.name || 'Cocinero'
+          );
+          remoteSuccess = res.success;
+          remoteMsg = res.message;
+        } catch (err) {
+          if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+        }
+      }
+
+      if (!remoteSuccess && (isOfflineMode || !offlineSyncService.getStatus(activeCenterId || undefined).isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        const applyStart = (list: KitchenBatch[]) =>
+          list.map((b) =>
+            targetIds.includes(b.id)
+              ? {
+                  ...b,
+                  status: 'En preparación' as const,
+                  startedAt: b.startedAt || nowIso,
+                  items: b.items.map((it) =>
+                    it.itemStatus === 'Pendiente' ? { ...it, itemStatus: 'En preparación' as const } : it
+                  ),
+                }
+              : b
+          );
+        setBatches(applyStart);
+        offlineSyncService.applyLocalKitchenBatchUpdate(
+          applyStart,
+          { orderId: card.orderId, status: 'En preparación' },
+          activeCenterId || undefined
+        );
+        offlineSyncService.enqueue(
+          'KDS_START_BATCHES',
+          {
+            batchIds: targetIds,
+            orderId: card.orderId,
+            orderNumber: card.orderNumber,
+            userId: currentUser?.id,
+            userName: currentUser?.name || 'Cocinero',
+            startedAt: nowIso,
+          },
+          activeCenterId || undefined
+        );
+        showToast(
+          `Sin conexión: preparación iniciada en memoria local (${card.tableName || `#${card.orderNumber}`}).`,
+          'info'
+        );
+        return;
+      }
+
+      if (remoteSuccess) {
         showToast(
           card.status === 'En preparación'
             ? `Agregados puestos en preparación (${card.tableName || `#${card.orderNumber}`}).`
@@ -380,7 +648,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
         );
         await loadBatches(true);
       } else {
-        showToast(res.message, 'danger');
+        showToast(remoteMsg || 'No se pudo iniciar la preparación.', 'danger');
       }
     } finally {
       setIsProcessingCardId(null);
@@ -397,15 +665,73 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
       const allBatchIds = targetCards.flatMap((c) =>
         c.mergedBatchIds && c.mergedBatchIds.length > 0 ? c.mergedBatchIds : [c.id]
       );
+      const nowIso = new Date().toISOString();
+      const isOfflineMode =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+        allBatchIds.some((id) => id.startsWith('offline-'));
 
-      const res = await kitchenService.startMultipleBatches(
-        allBatchIds,
-        currentUser?.id,
-        currentUser?.name || 'Cocinero'
-      );
+      let remoteSuccess = false;
+      let remoteMsg = '';
+      if (!isOfflineMode) {
+        try {
+          const res = await kitchenService.startMultipleBatches(
+            allBatchIds,
+            currentUser?.id,
+            currentUser?.name || 'Cocinero'
+          );
+          remoteSuccess = res.success;
+          remoteMsg = res.message;
+        } catch (err) {
+          if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+        }
+      }
 
-      if (res.success) {
-        showToast(res.message, 'success');
+      if (!remoteSuccess && (isOfflineMode || !offlineSyncService.getStatus(activeCenterId || undefined).isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        const applyStart = (list: KitchenBatch[]) =>
+          list.map((b) =>
+            allBatchIds.includes(b.id)
+              ? {
+                  ...b,
+                  status: 'En preparación' as const,
+                  startedAt: b.startedAt || nowIso,
+                  items: b.items.map((it) =>
+                    it.itemStatus === 'Pendiente' ? { ...it, itemStatus: 'En preparación' as const } : it
+                  ),
+                }
+              : b
+          );
+        setBatches(applyStart);
+        offlineSyncService.applyLocalKitchenBatchUpdate(applyStart, undefined, activeCenterId || undefined);
+        targetCards.forEach((c) => {
+          const ids = c.mergedBatchIds && c.mergedBatchIds.length > 0 ? c.mergedBatchIds : [c.id];
+          offlineSyncService.enqueue(
+            'KDS_START_BATCHES',
+            {
+              batchIds: ids,
+              orderId: c.orderId,
+              orderNumber: c.orderNumber,
+              userId: currentUser?.id,
+              userName: currentUser?.name || 'Cocinero',
+              startedAt: nowIso,
+            },
+            activeCenterId || undefined
+          );
+        });
+        const consolidated = kitchenService.getConsolidatedProduction(targetCards);
+        setConsolidatedModalItems(consolidated);
+        setLastSelectedBatchCount(targetCards.length);
+        setIsConsolidatedModalOpen(true);
+        setSelectedCardIds([]);
+        showToast(
+          `Sin conexión: ${targetCards.length} comanda(s) iniciadas en memoria local.`,
+          'info'
+        );
+        return;
+      }
+
+      if (remoteSuccess) {
+        showToast(remoteMsg, 'success');
         const consolidated = kitchenService.getConsolidatedProduction(targetCards);
         setConsolidatedModalItems(consolidated);
         setLastSelectedBatchCount(targetCards.length);
@@ -414,32 +740,140 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
         setSelectedCardIds([]);
         await loadBatches(true);
       } else {
-        showToast(res.message, 'danger');
+        showToast(remoteMsg || 'No se pudieron iniciar las tarjetas seleccionadas.', 'danger');
       }
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Finalizar tarjeta completa (marca como Lista todos los sub-lotes agrupados)
+  // Finalizar tarjeta completa (si está filtrada por una cocina y el pedido tiene ítems en otras cocinas, marca solo los de esta cocina)
   const handleFinishCard = async (card: KitchenBatch) => {
     setIsProcessingCardId(card.id);
     try {
       const targetIds = card.mergedBatchIds && card.mergedBatchIds.length > 0 ? card.mergedBatchIds : [card.id];
-      const res = await kitchenService.finishMultipleBatches(
-        targetIds,
-        currentUser?.id,
-        currentUser?.name || 'Cocinero'
-      );
-      if (res.success) {
+      const nowIso = new Date().toISOString();
+      const isOfflineMode =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+        targetIds.some((id) => id.startsWith('offline-'));
+
+      if (selectedKitchen !== 'TODAS') {
+        const fullUnified = unifiedBatches.find((b) => b.id === card.id);
+        const visibleItemIds = new Set(card.items.map((it) => it.id));
+        const hasOtherKitchenPending = Boolean(
+          fullUnified?.items.some((it) => {
+            if (visibleItemIds.has(it.id)) return false;
+            const eff = getEffectiveItemStatus(it, fullUnified.status);
+            return eff !== 'Cancelado' && eff !== 'Listo';
+          })
+        );
+
+        if (hasOtherKitchenPending) {
+          const itemsToFinish = card.items.filter((it) => {
+            const eff = getEffectiveItemStatus(it, card.status);
+            return eff !== 'Cancelado' && eff !== 'Listo';
+          });
+          if (isOfflineMode) {
+            const itemIdsSet = new Set(itemsToFinish.map((it) => it.id));
+            const applyItemsReady = (list: KitchenBatch[]) =>
+              list.map((b) => ({
+                ...b,
+                items: b.items.map((it) =>
+                  itemIdsSet.has(it.id) ? { ...it, itemStatus: 'Listo' as const } : it
+                ),
+              }));
+            setBatches(applyItemsReady);
+            offlineSyncService.applyLocalKitchenBatchUpdate(applyItemsReady, undefined, activeCenterId || undefined);
+            itemsToFinish.forEach((it) => {
+              offlineSyncService.enqueue(
+                'KDS_UPDATE_ITEM',
+                {
+                  itemId: it.id,
+                  orderId: card.orderId,
+                  productId: it.productId,
+                  productName: it.productName,
+                  status: 'Listo',
+                },
+                activeCenterId || undefined
+              );
+            });
+            showToast(
+              `Sin conexión: ítems de ${selectedKitchen} (${card.tableName || `#${card.orderNumber}`}) marcados Listos en memoria local.`,
+              'info'
+            );
+            if (detailCardId === card.id) setDetailCardId(null);
+            return;
+          }
+
+          for (const it of itemsToFinish) {
+            await kitchenService.updateItemStatus(it.id, 'Listo');
+          }
+          showToast(
+            `Ítems de ${selectedKitchen} (${card.tableName || `#${card.orderNumber}`}) marcados como Listos ✓.`,
+            'success'
+          );
+          if (detailCardId === card.id) setDetailCardId(null);
+          await loadBatches(true);
+          return;
+        }
+      }
+
+      let remoteSuccess = false;
+      let remoteMsg = '';
+      if (!isOfflineMode) {
+        try {
+          const res = await kitchenService.finishMultipleBatches(
+            targetIds,
+            currentUser?.id,
+            currentUser?.name || 'Cocinero'
+          );
+          remoteSuccess = res.success;
+          remoteMsg = res.message;
+        } catch (err) {
+          if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+        }
+      }
+
+      if (!remoteSuccess && (isOfflineMode || !offlineSyncService.getStatus(activeCenterId || undefined).isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        const applyFinish = (list: KitchenBatch[]) =>
+          list.filter((b) => !targetIds.includes(b.id));
+        setBatches(applyFinish);
+        offlineSyncService.applyLocalKitchenBatchUpdate(
+          applyFinish,
+          { orderId: card.orderId, status: 'Listo' },
+          activeCenterId || undefined
+        );
+        offlineSyncService.enqueue(
+          'KDS_FINISH_BATCHES',
+          {
+            batchIds: targetIds,
+            orderId: card.orderId,
+            orderNumber: card.orderNumber,
+            userId: currentUser?.id,
+            userName: currentUser?.name || 'Cocinero',
+            finishedAt: nowIso,
+          },
+          activeCenterId || undefined
+        );
+        showToast(
+          `Sin conexión: ${card.tableName || `Pedido #${card.orderNumber}`} marcada Lista en memoria local.`,
+          'info'
+        );
+        if (detailCardId === card.id) setDetailCardId(null);
+        return;
+      }
+
+      if (remoteSuccess) {
         showToast(
           `${card.tableName || `Pedido #${card.orderNumber}`} marcada como Lista 🔵.`,
           'success'
         );
         if (detailCardId === card.id) setDetailCardId(null);
         await loadBatches(true);
+        await loadMetricsBatches(true);
       } else {
-        showToast(res.message, 'danger');
+        showToast(remoteMsg || 'No se pudo marcar como Lista.', 'danger');
       }
     } finally {
       setIsProcessingCardId(null);
@@ -450,11 +884,32 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
   const handleDeleteCard = async (card: KitchenBatch) => {
     try {
       const targetIds = card.mergedBatchIds && card.mergedBatchIds.length > 0 ? card.mergedBatchIds : [card.id];
+      const isOfflineMode =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+        targetIds.some((id) => id.startsWith('offline-'));
+
+      if (isOfflineMode) {
+        const applyDel = (list: KitchenBatch[]) => list.filter((b) => !targetIds.includes(b.id));
+        setBatches(applyDel);
+        offlineSyncService.applyLocalKitchenBatchUpdate(applyDel, undefined, activeCenterId || undefined);
+        offlineSyncService.enqueue(
+          'KDS_DELETE_BATCHES',
+          { batchIds: targetIds, orderId: card.orderId },
+          activeCenterId || undefined
+        );
+        showToast('Pedido de cocina descartado en memoria local.', 'info');
+        if (detailCardId === card.id) setDetailCardId(null);
+        return;
+      }
+
       const ok = await kitchenService.deleteMultipleBatches(targetIds);
       if (ok) {
         showToast('Pedido de cocina descartado.', 'info');
         if (detailCardId === card.id) setDetailCardId(null);
-        setBatches((prev) => prev.filter((b) => !targetIds.includes(b.id)));
+        const applyDel = (list: KitchenBatch[]) => list.filter((b) => !targetIds.includes(b.id));
+        setBatches(applyDel);
+        offlineSyncService.applyLocalKitchenBatchUpdate(applyDel, undefined, activeCenterId || undefined);
       } else {
         showToast('Error al descartar pedido de cocina.', 'danger');
       }
@@ -475,28 +930,64 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           : 'Pendiente'
         : 'Listo';
 
-    // Actualización optimista inmediata en pantalla
-    setBatches((prev) =>
+    // Actualización optimista inmediata en pantalla y memoria local
+    const applyToggle = (prev: KitchenBatch[]) =>
       prev.map((b) => ({
         ...b,
         items: b.items.map((it) => (it.id === item.id ? { ...it, itemStatus: nextStatus } : it)),
-      }))
-    );
+      }));
+    setBatches(applyToggle);
+    offlineSyncService.applyLocalKitchenBatchUpdate(applyToggle, undefined, activeCenterId || undefined);
+
+    const isOfflineMode =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      item.id.startsWith('offline-');
+
+    if (isOfflineMode) {
+      offlineSyncService.enqueue(
+        'KDS_UPDATE_ITEM',
+        {
+          itemId: item.id,
+          orderId: card.orderId,
+          productId: item.productId,
+          productName: item.productName,
+          status: nextStatus,
+        },
+        activeCenterId || undefined
+      );
+      return;
+    }
 
     const ok = await kitchenService.updateItemStatus(item.id, nextStatus);
     if (!ok) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        offlineSyncService.markOffline();
+        offlineSyncService.enqueue(
+          'KDS_UPDATE_ITEM',
+          {
+            itemId: item.id,
+            orderId: card.orderId,
+            productId: item.productId,
+            productName: item.productName,
+            status: nextStatus,
+          },
+          activeCenterId || undefined
+        );
+        return;
+      }
       showToast('No se pudo actualizar el estado del plato.', 'danger');
       await loadBatches(true);
     }
   };
 
-  // Contadores KPI sobre tarjetas unificadas
-  const pendingCount = unifiedBatches.filter(
+  // Contadores KPI sobre tarjetas del monitor de cocina activo
+  const pendingCount = kitchenScopedBatches.filter(
     (b) =>
       b.status === 'Pendiente' ||
       b.items.some((it) => getEffectiveItemStatus(it, b.status) === 'Pendiente')
   ).length;
-  const inPrepCount = unifiedBatches.filter((b) => b.status === 'En preparación').length;
+  const inPrepCount = kitchenScopedBatches.filter((b) => b.status === 'En preparación').length;
   const totalConsolidatedDishes = sidebarConsolidatedItems.reduce(
     (acc, i) => acc + i.totalQuantity,
     0
@@ -585,8 +1076,13 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
             <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 block leading-none">
               PLEGMA Resto Bar
             </span>
-            <h1 className="text-lg sm:text-xl font-black text-white tracking-tight leading-tight">
-              Monitor de Cocina (KDS)
+            <h1 className="text-lg sm:text-xl font-black text-white tracking-tight leading-tight flex items-center gap-2 flex-wrap">
+              <span>Monitor de Cocina (KDS)</span>
+              {selectedKitchen !== 'TODAS' && (
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black">
+                  {selectedKitchen}
+                </span>
+              )}
             </h1>
           </div>
         </div>
@@ -693,10 +1189,37 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
             )}
           </button>
 
+          {/* Botón Toggle Panel de Indicadores KDS (Diario / Semanal / Mensual + Paretos) */}
+          <button
+            type="button"
+            onClick={() => setShowIndicators((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl font-extrabold text-xs border flex items-center gap-1.5 transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
+              showIndicators
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+            }`}
+            title="Ver indicadores diarios, semanales, mensuales y Paretos de cocina"
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>{showIndicators ? 'Ver Monitor' : 'Indicadores'}</span>
+            {!showIndicators && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg font-mono font-black text-[10px] border ${todaySemaphoreBadge.sem.bgClass} ${todaySemaphoreBadge.sem.borderClass} ${todaySemaphoreBadge.sem.textClass}`}
+                title={`Promedio hoy: ${todaySemaphoreBadge.avg !== null ? `${todaySemaphoreBadge.avg} min` : 'Sin datos'}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${todaySemaphoreBadge.sem.dotClass}`} />
+                {todaySemaphoreBadge.avg !== null ? `${Math.round(todaySemaphoreBadge.avg)}m` : 'Hoy'}
+              </span>
+            )}
+          </button>
+
           {/* Refrescar */}
           <button
             type="button"
-            onClick={() => loadBatches()}
+            onClick={() => {
+              loadBatches();
+              loadMetricsBatches();
+            }}
             className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer shrink-0"
             title="Refrescar monitor"
           >
@@ -715,8 +1238,100 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
         </div>
       </header>
 
-      {/* 2. BARRA DE ACCIÓN FLOTANTE SI HAY SELECCIÓN MÚLTIPLE */}
-      {selectedCardIds.length > 0 && (
+      {/* BANNER OFFLINE / SINCRONIZACIÓN DE LOTE KDS */}
+      <OfflineSyncBanner dark className="mx-3 sm:mx-5 mt-2.5 shrink-0" />
+
+      {/* VISTA DE INDICADORES Y PARETOS KDS O COLA EN VIVO */}
+      {showIndicators ? (
+        <KitchenIndicatorsPanel
+          metricsBatches={metricsBatches}
+          isLoading={isLoadingMetrics}
+          accessibleCenters={accessibleCenters}
+          selectedCenterId={metricsCenterId}
+          canSelectAllCenters={canUseConsolidatedView || accessibleCenters.length > 1}
+          onChangeCenterId={setMetricsCenterId}
+          kitchens={kitchens}
+          selectedKitchen={selectedKitchen}
+          onChangeKitchen={handleSelectKitchen}
+          resolveItemKitchen={resolveItemKitchen}
+          onRefresh={() => loadMetricsBatches()}
+        />
+      ) : (
+        <>
+          {/* 1.5 BARRA DE SELECTOR DE MONITOR POR COCINA (Maestro de Cocinas) */}
+          <div className="bg-slate-900/90 border-b border-slate-800 px-4 sm:px-6 py-2 flex items-center justify-between gap-2.5 text-xs shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1">
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-400 pr-1.5 whitespace-nowrap shrink-0">
+                <ChefHat className="w-3.5 h-3.5" />
+                Monitor:
+              </span>
+
+              <button
+                type="button"
+                onClick={() => handleSelectKitchen('TODAS')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border ${
+                  selectedKitchen === 'TODAS'
+                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                    : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                }`}
+              >
+                <span>Todas las Cocinas</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black ${
+                    selectedKitchen === 'TODAS'
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {unifiedBatches.length}
+                </span>
+              </button>
+
+              {activeKitchenOptions.map((k) => {
+                const isSelectedK = selectedKitchen.toLowerCase() === k.name.toLowerCase();
+                const kCount = orderCountByKitchen.get(k.name.toLowerCase()) || 0;
+                return (
+                  <button
+                    key={k.id}
+                    type="button"
+                    onClick={() => handleSelectKitchen(k.name)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border ${
+                      isSelectedK
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                        : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                    }`}
+                  >
+                    <Flame className={`w-3.5 h-3.5 ${isSelectedK ? 'text-slate-950' : 'text-amber-400'}`} />
+                    <span>{k.name}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black ${
+                        isSelectedK
+                          ? 'bg-slate-950/20 text-slate-950'
+                          : kCount > 0
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {kCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsKitchenMasterOpen(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+              title="Gestionar Maestro de Cocinas"
+            >
+              <Settings className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Cocinas</span>
+            </button>
+          </div>
+
+          {/* 2. BARRA DE ACCIÓN FLOTANTE SI HAY SELECCIÓN MÚLTIPLE */}
+          {selectedCardIds.length > 0 && (
         <div className="bg-amber-500 text-slate-950 px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xl sticky top-0 z-30 font-black">
           <div className="flex items-center gap-3">
             <span className="w-7 h-7 rounded-xl bg-slate-950 text-amber-400 flex items-center justify-center font-black text-sm">
@@ -762,7 +1377,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            Todos ({unifiedBatches.length})
+            Todos ({kitchenScopedBatches.length})
           </button>
 
           <button
@@ -1022,6 +1637,18 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ onNaviga
           </aside>
         )}
       </div>
+        </>
+      )}
+
+      {/* 6. MODAL MAESTRO DE COCINAS */}
+      {isKitchenMasterOpen && (
+        <ConfigManagerModal
+          title="Maestro de Cocinas (Monitor KDS)"
+          options={kitchens}
+          onClose={() => setIsKitchenMasterOpen(false)}
+          onUpdate={(newOpts) => setKitchens(newOpts)}
+        />
+      )}
 
       {/* 5. MODAL DE DETALLE AMPLIADO DE UNA MESA / PEDIDO */}
       {detailBatch && (

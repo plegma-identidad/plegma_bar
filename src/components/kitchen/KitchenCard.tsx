@@ -127,41 +127,44 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
     batch.saleTypeName.toLowerCase().includes('take') ||
     batch.saleTypeName.toLowerCase().includes('retiro');
 
-  // Semáforo de demoras
+  // Semáforo de demoras parametrizado (aplica tanto en Pendiente como en En preparación):
+  // - Hasta 15 min (<= 15m): Verde
+  // - De 15 a 25 min (> 15m y <= 25m): Amarillo
+  // - Más de 25 min (> 25m): Rojo y parpadeando
   const getSemaforoClasses = () => {
-    if (batch.status === 'En preparación') {
+    if (totalElapsedSec <= 15 * 60) {
       return {
-        cardBorder:
-          pendingItemsInPrepCard > 0
-            ? 'border-amber-400 ring-2 ring-amber-400/30'
-            : 'border-blue-500 ring-1 ring-blue-500/30',
-        badgeBg: 'bg-blue-600 text-white',
-        timerColor: 'text-blue-300',
-        statusLabel: 'En Prep.',
+        zone: 'green' as const,
+        cardSurface: 'bg-emerald-950/35',
+        cardBorder: 'border-emerald-500/80 ring-1 ring-emerald-500/30 hover:border-emerald-400',
+        headerBg: 'bg-emerald-950/75 border-emerald-500/40',
+        badgeBg: 'bg-emerald-500 text-slate-950 font-black',
+        timerBox: 'bg-emerald-950/90 border-emerald-400/80 text-emerald-300',
+        statusLabel: '0–15 min',
+        isBlinking: false,
       };
     }
-
-    if (totalElapsedMin < 15) {
+    if (totalElapsedSec <= 25 * 60) {
       return {
-        cardBorder: 'border-emerald-500/40 hover:border-emerald-400',
-        badgeBg: 'bg-emerald-600 text-white',
-        timerColor: 'text-emerald-400',
-        statusLabel: 'A tiempo',
-      };
-    }
-    if (totalElapsedMin < 25) {
-      return {
-        cardBorder: 'border-amber-500 ring-1 ring-amber-500/40',
-        badgeBg: 'bg-amber-500 text-slate-950 font-black',
-        timerColor: 'text-amber-400',
-        statusLabel: 'Atención',
+        zone: 'yellow' as const,
+        cardSurface: 'bg-amber-950/35',
+        cardBorder: 'border-amber-400 ring-2 ring-amber-400/45 hover:border-amber-300',
+        headerBg: 'bg-amber-950/75 border-amber-400/50',
+        badgeBg: 'bg-amber-400 text-slate-950 font-black',
+        timerBox: 'bg-amber-950/90 border-amber-400 text-amber-300',
+        statusLabel: '15–25 min',
+        isBlinking: false,
       };
     }
     return {
-      cardBorder: 'border-rose-600 ring-2 ring-rose-600/70',
-      badgeBg: 'bg-rose-600 text-white',
-      timerColor: 'text-rose-400',
-      statusLabel: 'Demorado',
+      zone: 'red' as const,
+      cardSurface: 'bg-rose-950/45',
+      cardBorder: 'border-rose-500 ring-2 ring-rose-500/80 kds-alert-blink',
+      headerBg: 'bg-rose-950/90 border-rose-500/80',
+      badgeBg: 'bg-rose-600 text-white font-black animate-pulse',
+      timerBox: 'bg-rose-600 border-rose-200 text-white animate-pulse shadow-lg shadow-rose-600/40',
+      statusLabel: '+25 min',
+      isBlinking: true,
     };
   };
 
@@ -186,9 +189,9 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
 
   return (
     <div
-      className={`flex flex-col min-w-0 w-full h-full bg-slate-900/95 rounded-2xl border-2 transition-all duration-200 shadow-xl overflow-hidden select-none ${
-        semaforo.cardBorder
-      } ${
+      className={`flex flex-col min-w-0 w-full h-full bg-slate-900 rounded-2xl border-2 transition-all duration-200 shadow-xl overflow-hidden select-none ${
+        semaforo.cardSurface
+      } ${semaforo.cardBorder} ${
         isSelected
           ? 'ring-4 ring-amber-400 border-amber-400 scale-[1.01]'
           : isHighlighted
@@ -198,14 +201,14 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
           : ''
       }`}
     >
-      {/* 1. ENCABEZADO FUSIONADO (Mesa/Pedido + Reloj + Estado en un solo bloque eficiente) */}
+      {/* 1. ENCABEZADO FUSIONADO (Mesa/Pedido + Cronómetro Grande + Estado Semáforo) */}
       <div
-        className={`bg-slate-800/95 ${
-          isCompact ? 'px-3 py-2' : 'px-3.5 py-2.5'
-        } border-b border-slate-700/80 space-y-1.5`}
+        className={`${semaforo.headerBg} ${
+          isCompact ? 'px-3 py-2.5' : 'px-3.5 py-3'
+        } border-b space-y-2`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 pt-0.5">
             {(batch.status === 'Pendiente' || pendingItemsInPrepCard > 0) && (
               <input
                 type="checkbox"
@@ -239,78 +242,88 @@ export const KitchenCard: React.FC<KitchenCardProps> = ({
             </button>
           </div>
 
-          {/* Reloj grande con color semáforo + acciones rápidas */}
+          {/* Cronómetro ampliado de alta visibilidad + acciones rápidas */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              className={`font-mono font-black ${
-                isCompact ? 'text-base' : 'text-lg'
-              } ${semaforo.timerColor} tracking-tight`}
+            <div
+              className={`px-2.5 py-1 rounded-xl border-2 flex items-center gap-1.5 ${semaforo.timerBox}`}
               title={
                 batch.status === 'En preparación'
-                  ? `En preparación · Espera total: ${totalElapsedMin} min`
-                  : 'Tiempo de espera'
+                  ? `Tiempo total: ${formatTime(totalElapsedSec)} · En preparación: ${formatTime(prepElapsedSec)}`
+                  : `Tiempo total en cocina: ${formatTime(totalElapsedSec)}`
               }
             >
-              {batch.status === 'En preparación'
-                ? formatTime(prepElapsedSec)
-                : formatTime(totalElapsedSec)}
-            </span>
-
-            {onOpenDetail && (
-              <button
-                type="button"
-                onClick={() => onOpenDetail(batch)}
-                className="p-1 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-700/70 transition cursor-pointer"
-                title="Ampliar detalle de esta tarjeta"
+              <Clock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span
+                className={`font-mono font-black tabular-nums leading-none tracking-tight ${
+                  isCompact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                }`}
               >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
-            )}
+                {formatTime(totalElapsedSec)}
+              </span>
+            </div>
 
-            {onDelete && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`¿Descartar este pedido de cocina (${primaryTitle})?`)) {
-                    onDelete(batch);
-                  }
-                }}
-                className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-700/70 transition cursor-pointer"
-                title="Descartar pedido de cocina"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
+            <div className="flex flex-col gap-0.5">
+              {onOpenDetail && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(batch)}
+                  className="p-1 rounded-lg text-slate-300 hover:text-amber-300 hover:bg-slate-700/70 transition cursor-pointer"
+                  title="Ampliar detalle de esta tarjeta"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`¿Descartar este pedido de cocina (${primaryTitle})?`)) {
+                      onDelete(batch);
+                    }
+                  }}
+                  className="p-1 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-slate-700/70 transition cursor-pointer"
+                  title="Descartar pedido de cocina"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Sub-fila compacta: #comanda · hora · cliente · estado · progreso */}
+        {/* Sub-fila compacta: #comanda · hora · cliente · estado · semáforo */}
         <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
-          <div className="flex items-center gap-1.5 text-slate-400 min-w-0 flex-wrap">
-            <span className="font-mono font-black text-slate-200">{orderNumbersLabel}</span>
+          <div className="flex items-center gap-1.5 text-slate-300 min-w-0 flex-wrap">
+            <span className="font-mono font-black text-white">{orderNumbersLabel}</span>
             <span>·</span>
             <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
               <Clock className="w-3 h-3" />
               {formattedCreatedTime}
             </span>
             {batch.clientName && batch.clientName !== 'Consumidor Final' && (
-              <span className="inline-flex items-center gap-1 text-slate-300 font-semibold truncate max-w-[120px]">
-                <User className="w-3 h-3 text-slate-400 shrink-0" />
+              <span className="inline-flex items-center gap-1 text-slate-200 font-semibold truncate max-w-[120px]">
+                <User className="w-3 h-3 text-slate-300 shrink-0" />
                 <span className="truncate">{batch.clientName}</span>
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {batch.status === 'En preparación' && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-black text-[10px] uppercase">
+                En Prep. ({formatTime(prepElapsedSec)})
+              </span>
+            )}
             {pendingItemsInPrepCard > 0 && (
               <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 font-black text-[10px] uppercase animate-pulse">
                 +{pendingItemsInPrepCard} Pend.
               </span>
             )}
             <span
-              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wide ${semaforo.badgeBg}`}
+              className={`px-2 py-0.5 rounded-md text-[10px] uppercase tracking-wide ${semaforo.badgeBg}`}
             >
-              {batch.status === 'En preparación' ? 'En Prep.' : semaforo.statusLabel}
+              {semaforo.statusLabel}
             </span>
           </div>
         </div>

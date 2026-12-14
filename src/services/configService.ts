@@ -14,7 +14,10 @@ export type ConfigOptionType =
   | 'production_subcategory'
   | 'production_unit'
   | 'production_warehouse'
-  | 'client_destination';
+  | 'client_destination'
+  | 'order_quick_note'
+  | 'kitchen'
+  | 'product_kitchen_map';
 
 export const configService = {
   /**

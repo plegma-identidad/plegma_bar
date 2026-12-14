@@ -24,6 +24,8 @@ export interface DataTableProps<T> {
   onRowClick?: (item: T) => void;
   pageSize?: number;
   pageSizeOptions?: number[];
+  maxBodyHeight?: string;
+  hideScrollbar?: boolean;
 }
 
 export function StandardDataTable<T>({
@@ -40,6 +42,8 @@ export function StandardDataTable<T>({
   onRowClick,
   pageSize,
   pageSizeOptions = [10, 20, 50],
+  maxBodyHeight,
+  hideScrollbar = false,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -48,6 +52,12 @@ export function StandardDataTable<T>({
   const [itemsPerPage, setItemsPerPage] = useState<number>(pageSize || 10);
 
   const isPaginated = typeof pageSize === 'number' && pageSize > 0;
+
+  useEffect(() => {
+    if (typeof pageSize === 'number' && pageSize > 0) {
+      setItemsPerPage(pageSize);
+    }
+  }, [pageSize]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -145,10 +155,15 @@ export function StandardDataTable<T>({
       )}
 
       {/* Table Container */}
-      <div className="overflow-x-auto w-full max-w-full touch-pan-x">
+      <div
+        className={`w-full max-w-full ${
+          maxBodyHeight ? 'overflow-auto' : 'overflow-x-auto touch-pan-x'
+        } ${hideScrollbar ? 'no-scrollbar' : ''}`}
+        style={maxBodyHeight ? { maxHeight: maxBodyHeight } : undefined}
+      >
         <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-100/80 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+          <thead className={maxBodyHeight ? 'sticky top-0 z-10' : undefined}>
+            <tr className={`${maxBodyHeight ? 'bg-slate-100' : 'bg-slate-100/80'} border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider`}>
               {columns.map((col) => (
                 <th
                   key={col.key}
@@ -219,20 +234,22 @@ export function StandardDataTable<T>({
 
         {isPaginated && (
           <div className="flex items-center gap-3 flex-wrap justify-end">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-slate-500">Filas:</span>
-              <select
-                value={itemsPerPage}
-                onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                {pageSizeOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {pageSizeOptions.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-500">Filas:</span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => setItemsPerPage(Number(e.target.value))}
+                  className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  {pageSizeOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex items-center gap-1">
               <button

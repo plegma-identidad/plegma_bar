@@ -8,6 +8,7 @@ interface PrintSummaryModalProps {
   shift: CashShift;
   lines: CashLine[];
   masterBoxes: MasterCashBox[];
+  showMasterBoxes?: boolean;
   onClose: () => void;
 }
 
@@ -18,6 +19,7 @@ export const PrintSummaryModal: React.FC<PrintSummaryModalProps> = ({
   shift,
   lines,
   masterBoxes,
+  showMasterBoxes = true,
   onClose,
 }) => {
   const handlePrint = () => {
@@ -152,20 +154,22 @@ export const PrintSummaryModal: React.FC<PrintSummaryModalProps> = ({
             </table>
           </div>
 
-          {/* Master Box Balances */}
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-              Estado Acumulado en Cajas Maestras
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {masterBoxes.map((mb) => (
-                <div key={mb.id} className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-0.5">
-                  <p className="text-[10px] text-slate-400 font-semibold">{mb.name}</p>
-                  <p className="font-black text-slate-900 text-sm">{fmt(mb.currentBalance)}</p>
-                </div>
-              ))}
+          {/* Master Box Balances (solo para Administrador / Superusuario) */}
+          {showMasterBoxes && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Estado Acumulado en Cajas Maestras
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {masterBoxes.map((mb) => (
+                  <div key={mb.id} className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-0.5">
+                    <p className="text-[10px] text-slate-400 font-semibold">{mb.name}</p>
+                    <p className="font-black text-slate-900 text-sm">{fmt(mb.currentBalance)}</p>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Signature fields for paper printing */}
           <div className="pt-8 grid grid-cols-2 gap-8 text-center text-xs print:pt-12">

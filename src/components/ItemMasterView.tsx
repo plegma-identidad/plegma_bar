@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCenters } from '../context/CenterContext';
 import { Item, Provider } from '../types';
+import { providersService } from '../services/providersService';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { SelectInput } from './ui/Form';
 import { SearchableSelect } from './ui/SearchableSelect';
@@ -87,7 +88,7 @@ export const ItemMasterView: React.FC = () => {
     try {
       const newProv: Provider = {
         id: 'prov-' + Date.now(),
-        code: 'PRV-' + Math.floor(100 + Math.random() * 900),
+        code: providersService.generateNextCode(providers),
         name: newProvName.trim(),
         commercialName: newProvCommercialName.trim() || newProvName.trim(),
         rubro: newProvRubro || formCategory || 'Almacén',

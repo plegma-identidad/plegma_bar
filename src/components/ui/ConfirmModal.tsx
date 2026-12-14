@@ -65,8 +65,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   const config = typeConfig[type];
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-sm border border-slate-200 animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 text-slate-900 select-text">
+      <div className="bg-white text-slate-900 rounded-3xl p-6 shadow-2xl w-full max-w-sm border border-slate-200 animate-in fade-in zoom-in duration-200">
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <div className={`p-2 rounded-xl ${config.bg}`}>

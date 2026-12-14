@@ -24,6 +24,8 @@ import {
   X,
   ArrowLeft,
   Send,
+  Lock,
+  Ban,
 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { TextInput } from './ui/Form';
@@ -33,6 +35,7 @@ import { useCenters } from '../context/CenterContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { centerCarouselItem } from '../lib/carouselScroll';
 import { centerPricingService } from '../services/centerPricingService';
+import { kitchenService, isManufacturingProduct } from '../services/kitchenService';
 import {
   SaleOrder,
   SaleOrderItem,
@@ -51,6 +54,17 @@ import { OrderItemCommentModal } from './orders/OrderItemCommentModal';
 import { ComboComandaModal, DEMO_COMBO_MERIENDA_CLASICO } from './orders/ComboComandaModal';
 import { SaleTicketModal } from './orders/SaleTicketModal';
 import { PizzaSplitModal } from './orders/PizzaSplitModal';
+
+const isOrderClosed = (order: SaleOrder): boolean => {
+  const st = String(order?.status || '').trim().toLowerCase();
+  if (st === 'facturado' || st === 'cancelado' || st === 'cerrado' || st === 'anulado') {
+    return true;
+  }
+  if (order?.billingDetails && (order.billingDetails.billedAt || order.billingDetails.ticketNumber)) {
+    return true;
+  }
+  return false;
+};
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-AR', {
@@ -131,6 +145,7 @@ type BandejaFilterType = 'Todas' | 'Listas' | 'Salón' | 'Take Away' | 'Delivery
 export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) {
   const {
     saleOrders,
+    refreshSaleOrders,
     saleTypeConfigs,
     tableConfigs,
     restaurantTables,
@@ -139,6 +154,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     operativeCashBoxes,
     combos,
     saleProducts,
+    currentUser,
     createSaleOrder,
     updateSaleOrder,
     updateSaleOrderStatus,
@@ -150,6 +166,36 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const isMobile = useIsMobile(768);
   const { activeCenterId } = useCenters();
   const [centerOverrides, setCenterOverrides] = useState<CenterProductOverride[]>([]);
+  const [pendingKitchenOrderIds, setPendingKitchenOrderIds] = useState<Set<string>>(new Set());
+
+  // Mantener sincronizados los lotes activos de cocina (KDS) y las comandas en tiempo real
+  useEffect(() => {
+    let mounted = true;
+
+    const loadKitchenAndOrders = async (alsoRefreshOrders = false) => {
+      try {
+        const activeBatches = await kitchenService.getBatches({ activeOnly: true });
+        if (mounted) {
+          setPendingKitchenOrderIds(new Set(activeBatches.map((b) => b.orderId).filter(Boolean)));
+        }
+        if (alsoRefreshOrders && mounted) {
+          await refreshSaleOrders();
+        }
+      } catch (err) {
+        console.warn('No se pudo sincronizar estado KDS en Comandas:', err);
+      }
+    };
+
+    loadKitchenAndOrders(true);
+    const unsubscribe = kitchenService.subscribeToChanges(() => {
+      loadKitchenAndOrders(true);
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [activeCenterId]);
 
   useEffect(() => {
     let mounted = true;
@@ -183,6 +229,8 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const [comandaOrderPreview, setComandaOrderPreview] = useState<SaleOrder | null>(null);
   const [ticketOrderPreview, setTicketOrderPreview] = useState<SaleOrder | null>(null);
   const [editingCommentItem, setEditingCommentItem] = useState<SaleOrderItem | null>(null);
+  const [voidingItem, setVoidingItem] = useState<SaleOrderItem | null>(null);
+  const [voidReasonInput, setVoidReasonInput] = useState<string>('');
   const [isOrderSaved, setIsOrderSaved] = useState<boolean>(true);
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState<boolean>(false);
   const [lastHighlightedItemId, setLastHighlightedItemId] = useState<string | null>(null);
@@ -255,7 +303,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const handleConfirmPizzaSplit = (item: SaleOrderItem) => {
     if (!activeOrder) return;
     const updatedItems = [...activeOrder.items, item];
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
     const updatedOrder: SaleOrder = {
       ...activeOrder,
       items: updatedItems,
@@ -391,11 +439,66 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     [cashShifts]
   );
 
-  // Todas las comandas activas (no facturadas ni canceladas)
+  // Todas las comandas activas (excluye facturadas, canceladas, cerradas o ya con datos de cobro)
   const activeBandejaOrders = useMemo(
-    () => saleOrders.filter((o) => o.status !== 'Facturado' && o.status !== 'Cancelado'),
+    () => saleOrders.filter((o) => !isOrderClosed(o)),
     [saleOrders]
   );
+
+  // Sincronizar estado/kitchenStatus de activeOrder si KDS la actualizó en vivo
+  useEffect(() => {
+    if (!activeOrder) return;
+    const latest = saleOrders.find((o) => o.id === activeOrder.id);
+    if (!latest) return;
+    if (latest.status !== activeOrder.status || latest.kitchenStatus !== activeOrder.kitchenStatus) {
+      setActiveOrder((prev) =>
+        prev && prev.id === latest.id
+          ? { ...prev, status: latest.status, kitchenStatus: latest.kitchenStatus }
+          : prev
+      );
+    }
+  }, [saleOrders, activeOrder?.id]);
+
+  // Verifica si la comanda está bloqueada para cobro por tener ítems sin preparar en Monitor de Cocina (KDS)
+  const isOrderBlockedByKitchen = (order: SaleOrder): boolean => {
+    const activeItems = (order?.items || []).filter((i) => !i.isVoided);
+    if (!order || activeItems.length === 0) return false;
+    if (pendingKitchenOrderIds.has(order.id)) return true;
+    const hasManufacturingItems = activeItems.some((item) =>
+      isManufacturingProduct(item.productId, item.productName, item.category, saleProducts)
+    );
+    if (!hasManufacturingItems) return false;
+    const isPrepared =
+      order.kitchenStatus === 'Listo' ||
+      order.status === 'Listo' ||
+      order.status === 'Entregado';
+    return !isPrepared;
+  };
+
+  // Validar contra Monitor de Cocina (KDS) antes de abrir el modal de Cobro
+  const handleRequestBilling = async (order: SaleOrder) => {
+    const activeItems = (order?.items || []).filter((i) => !i.isVoided);
+    if (!order || activeItems.length === 0) {
+      showToast('No se puede cobrar una comanda sin artículos activos cargados.', 'danger');
+      return;
+    }
+    if (activeOrder?.id === order.id && !isOrderSaved) {
+      showToast('Guardá los cambios de la comanda antes de cobrar.', 'warning');
+      return;
+    }
+
+    const check = await kitchenService.canOrderBeBilled(order, saleProducts);
+    if (!check.allowed) {
+      showToast(
+        check.reason ||
+          'No se puede cobrar: esta comanda aún no fue marcada como preparada en el Monitor de Cocina (KDS).',
+        'danger'
+      );
+      return;
+    }
+
+    setBillingOrder(order);
+  };
 
   // Contadores rápidos para badges de Bandeja (muy útiles para el mozo)
   const readyOrdersCount = useMemo(
@@ -469,22 +572,24 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     });
   }, [combinedCatalog, categoryFilter, catalogSearchQuery]);
 
-  // Mapa de cantidades cargadas en la comanda activa por productId (para badges y +/- directo en carta)
+  // Mapa de cantidades activas cargadas en la comanda por productId (excluye anulados)
   const productQtyMap = useMemo(() => {
     const map = new Map<string, number>();
     if (!activeOrder) return map;
     activeOrder.items.forEach((item) => {
-      if (!item.productId) return;
+      if (!item.productId || item.isVoided) return;
       map.set(item.productId, (map.get(item.productId) || 0) + item.quantity);
     });
     return map;
   }, [activeOrder]);
 
-  // Total de unidades en la comanda activa
+  // Total de unidades activas en la comanda (excluye artículos anulados)
   const totalActiveUnits = useMemo(() => {
     if (!activeOrder) return 0;
-    return activeOrder.items.reduce((acc, item) => acc + item.quantity, 0);
+    return activeOrder.items.reduce((acc, item) => acc + (item.isVoided ? 0 : item.quantity), 0);
   }, [activeOrder]);
+
+  const hasActiveItemsInOrder = totalActiveUnits > 0;
 
   // Reseteo automático de página al cambiar filtro de categoría o búsqueda
   useEffect(() => {
@@ -513,9 +618,12 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     const res = await updateSaleOrder(activeOrder);
     if (res.success) {
       setIsOrderSaved(true);
+      const isLocal = res.message.toLowerCase().includes('memoria local');
       showToast(
-        `Comanda #${String(activeOrder.orderNumber).padStart(4, '0')} guardada y sincronizada con cocina.`,
-        'success'
+        isLocal
+          ? res.message
+          : `Comanda #${String(activeOrder.orderNumber).padStart(4, '0')} guardada y sincronizada con cocina.`,
+        isLocal ? 'info' : 'success'
       );
     } else {
       showToast(res.message, 'danger');
@@ -593,9 +701,10 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       return;
     }
 
-    // Buscar si ya existe el mismo producto simple sin comentarios ni opciones para agrupar cantidad
+    // Buscar si ya existe el mismo producto simple ACTIVO sin comentarios ni opciones para agrupar cantidad
     const existingSimpleIdx = activeOrder.items.findIndex(
       (i) =>
+        !i.isVoided &&
         i.productId === prod.id &&
         !i.lineComment &&
         !i.sideOption &&
@@ -633,7 +742,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       shouldScroll = true;
     }
 
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
     setActiveOrder({
       ...activeOrder,
       items: updatedItems,
@@ -643,22 +752,22 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     flashAddedItem(targetItemId, shouldScroll);
   };
 
-  // Restar 1 unidad de un producto directamente desde la tarjeta de la carta
+  // Restar 1 unidad de un producto activo directamente desde la tarjeta de la carta
   const handleDecrementProductFromCatalog = (prodId: string) => {
     if (!activeOrder) return;
 
-    // Priorizar el último ítem simple sin comentarios, o el último que coincida con productId
+    // Priorizar el último ítem simple activo sin comentarios, o el último activo que coincida con productId
     let targetIdx = -1;
     for (let i = activeOrder.items.length - 1; i >= 0; i--) {
       const it = activeOrder.items[i];
-      if (it.productId === prodId && !it.lineComment && !it.sideOption) {
+      if (!it.isVoided && it.productId === prodId && !it.lineComment && !it.sideOption) {
         targetIdx = i;
         break;
       }
     }
     if (targetIdx < 0) {
       for (let i = activeOrder.items.length - 1; i >= 0; i--) {
-        if (activeOrder.items[i].productId === prodId) {
+        if (!activeOrder.items[i].isVoided && activeOrder.items[i].productId === prodId) {
           targetIdx = i;
           break;
         }
@@ -674,7 +783,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const handleConfirmConfiguredItem = async (newItem: SaleOrderItem) => {
     if (!activeOrder) return;
     const updatedItems = [...activeOrder.items, newItem];
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
 
     setActiveOrder({
       ...activeOrder,
@@ -691,7 +800,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
   const handleConfirmComboItem = async (newItem: SaleOrderItem) => {
     if (!activeOrder) return;
     const updatedItems = [...activeOrder.items, newItem];
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
 
     setActiveOrder({
       ...activeOrder,
@@ -704,30 +813,70 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
     showToast(`Combo "${newItem.productName}" agregado a la comanda`, 'info');
   };
 
-  // Update item quantity in active order
-  const handleUpdateItemQuantity = async (itemId: string, delta: number) => {
-    if (!activeOrder) return;
-    const updatedItems = activeOrder.items
-      .map((item) => {
-        if (item.id === itemId) {
-          const newQty = item.quantity + delta;
-          if (newQty <= 0) return null;
-          return { ...item, quantity: newQty, subtotal: item.unitPrice * newQty };
-        }
-        return item;
-      })
-      .filter(Boolean) as SaleOrderItem[];
-
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
-    setActiveOrder({ ...activeOrder, items: updatedItems, totalAmount: updatedTotal });
-    setIsOrderSaved(false);
+  // Solicitar anulación de un artículo (no se elimina para mantener el control y auditoría)
+  const handleRequestVoidItem = (item: SaleOrderItem) => {
+    if (item.isVoided) return;
+    setVoidingItem(item);
+    setVoidReasonInput('');
   };
 
-  // Remove line item
-  const handleRemoveItem = async (itemId: string) => {
+  // Confirmar anulación de un artículo
+  const handleConfirmVoidItem = () => {
+    if (!activeOrder || !voidingItem) return;
+    const nowTime = new Date().toLocaleTimeString('es-AR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const reason = voidReasonInput.trim() || 'Anulado desde Comandas';
+    const operatorName = currentUser?.name || 'Operador';
+
+    const updatedItems = activeOrder.items.map((it) => {
+      if (it.id !== voidingItem.id) return it;
+      return {
+        ...it,
+        isVoided: true,
+        subtotal: 0,
+        voidReason: reason,
+        voidedAt: nowTime,
+        voidedBy: operatorName,
+      };
+    });
+
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
+    setActiveOrder({
+      ...activeOrder,
+      items: updatedItems,
+      totalAmount: updatedTotal,
+    });
+    setIsOrderSaved(false);
+    showToast(
+      `Artículo "${voidingItem.productName}" anulado (registrado para control). Presione "Guardar" para confirmar.`,
+      'warning'
+    );
+    setVoidingItem(null);
+    setVoidReasonInput('');
+  };
+
+  // Update item quantity in active order (si llega a 0, solicita anulación en lugar de eliminar)
+  const handleUpdateItemQuantity = async (itemId: string, delta: number) => {
     if (!activeOrder) return;
-    const updatedItems = activeOrder.items.filter((i) => i.id !== itemId);
-    const updatedTotal = updatedItems.reduce((acc, i) => acc + i.subtotal, 0);
+    const targetItem = activeOrder.items.find((i) => i.id === itemId);
+    if (!targetItem || targetItem.isVoided) return;
+
+    const newQty = targetItem.quantity + delta;
+    if (newQty <= 0) {
+      handleRequestVoidItem(targetItem);
+      return;
+    }
+
+    const updatedItems = activeOrder.items.map((item) => {
+      if (item.id === itemId) {
+        return { ...item, quantity: newQty, subtotal: item.unitPrice * newQty };
+      }
+      return item;
+    });
+
+    const updatedTotal = updatedItems.reduce((acc, i) => acc + (i.isVoided ? 0 : i.subtotal), 0);
     setActiveOrder({ ...activeOrder, items: updatedItems, totalAmount: updatedTotal });
     setIsOrderSaved(false);
   };
@@ -992,9 +1141,11 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
               {filteredBandejaOrders.map((order) => {
                 const elapsed = getElapsedMinutes(order.createdAt);
                 const isReady = order.status === 'Listo';
-                const totalUnits = order.items.reduce((acc, i) => acc + i.quantity, 0);
-                const previewItems = order.items.slice(0, 3);
-                const remainingCount = Math.max(0, order.items.length - previewItems.length);
+                const activeOrderItems = (order.items || []).filter((i) => !i.isVoided);
+                const voidedItemsCount = (order.items || []).filter((i) => i.isVoided).length;
+                const totalUnits = activeOrderItems.reduce((acc, i) => acc + i.quantity, 0);
+                const previewItems = activeOrderItems.slice(0, 3);
+                const remainingCount = Math.max(0, activeOrderItems.length - previewItems.length);
 
                 return (
                   <div
@@ -1021,6 +1172,11 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                           <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200 truncate">
                             {order.saleTypeName}
                           </span>
+                          {order.id.startsWith('offline-') && (
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                              Local · Pendiente
+                            </span>
+                          )}
                           {order.tableName &&
                             order.clientName &&
                             order.clientName !== 'Consumidor Final' && (
@@ -1046,7 +1202,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                         </div>
                       )}
 
-                      {previewItems.length > 0 ? (
+                      {previewItems.length > 0 || voidedItemsCount > 0 ? (
                         <div className="space-y-1">
                           <div className="flex flex-wrap gap-1">
                             {previewItems.map((it) => (
@@ -1063,6 +1219,12 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                                 +{remainingCount} más
                               </span>
                             )}
+                            {voidedItemsCount > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-black text-rose-700">
+                                <Ban className="w-3 h-3" />
+                                {voidedItemsCount} {voidedItemsCount === 1 ? 'anulado' : 'anulados'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       ) : (
@@ -1072,32 +1234,9 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                       )}
                     </div>
 
-                    {/* Botones de Acción (Cobrar siempre visible en móvil y PC) */}
-                    <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2.5 border-t border-slate-100"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openOrderForEdit(order, 'carta')}
-                        className="py-2.5 sm:py-2 px-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1 shadow-2xs transition-all cursor-pointer"
-                        title="Editar comanda y agregar productos"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                        <span>{isMobile ? 'Agregar' : 'Editar'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handlePrintComanda(order)}
-                        className="py-2.5 sm:py-2 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
-                        title="Enviar / Imprimir comanda de cocina"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-slate-600" />
-                        <span>Cocina</span>
-                      </button>
-
-                      {isReady ? (
+                    {/* Botón Entregar (solo cuando Monitor de Cocina ya la marcó como Lista) */}
+                    {isReady && (
+                      <div onClick={(e) => e.stopPropagation()} className="pt-2 border-t border-slate-100">
                         <button
                           type="button"
                           onClick={() => {
@@ -1107,40 +1246,78 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                               'success'
                             );
                           }}
-                          className="py-2.5 sm:py-2 px-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1 shadow-xs transition-all cursor-pointer"
+                          className="w-full py-2 px-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
                           title="Marcar como entregada al comensal"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>Entregar</span>
+                          <span>Entregar al cliente</span>
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateSaleOrderStatus(order.id, 'Listo');
-                            showToast(
-                              `Comanda #${order.orderNumber} marcada como Lista 🔵`,
-                              'success'
-                            );
-                          }}
-                          className="py-2.5 sm:py-2 px-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
-                          title="Marcar comanda como lista"
-                        >
-                          <Check className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Lista</span>
-                        </button>
-                      )}
+                      </div>
+                    )}
 
-                      <button
-                        type="button"
-                        onClick={() => setBillingOrder(order)}
-                        className="py-2.5 sm:py-2 px-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl text-xs font-black flex items-center justify-center space-x-1 transition-all cursor-pointer"
-                        title="Cobrar comanda"
-                      >
-                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Cobrar</span>
-                      </button>
-                    </div>
+                    {/* Botones de Acción (Editar, Cocina, Ticket, Cobrar — sin permitir cambiar a Lista desde aquí) */}
+                    {(() => {
+                      const blockedByKitchen = isOrderBlockedByKitchen(order);
+                      return (
+                        <div
+                          className={`grid grid-cols-2 sm:grid-cols-4 gap-1.5 ${isReady ? 'pt-1.5' : 'pt-2.5 border-t border-slate-100'}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openOrderForEdit(order, 'carta')}
+                            className="py-2.5 sm:py-2 px-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1 shadow-2xs transition-all cursor-pointer"
+                            title="Editar comanda y agregar productos"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                            <span>{isMobile ? 'Agregar' : 'Editar'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handlePrintComanda(order)}
+                            className="py-2.5 sm:py-2 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                            title="Enviar / Imprimir comanda de cocina"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-slate-600" />
+                            <span>Cocina</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setTicketOrderPreview(order)}
+                            disabled={activeOrderItems.length === 0}
+                            className="py-2.5 sm:py-2 px-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200/70 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                            title="Imprimir ticket para el cliente"
+                          >
+                            <Receipt className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Ticket</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRequestBilling(order)}
+                            className={`py-2.5 sm:py-2 px-1.5 rounded-xl text-xs font-black flex items-center justify-center space-x-1 transition-all cursor-pointer ${
+                              blockedByKitchen
+                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70'
+                            }`}
+                            title={
+                              blockedByKitchen
+                                ? 'Esperando que cocina marque la comanda como preparada en el Monitor KDS'
+                                : 'Cobrar comanda'
+                            }
+                          >
+                            {blockedByKitchen ? (
+                              <Lock className="w-3.5 h-3.5 text-slate-400" />
+                            ) : (
+                              <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                            )}
+                            <span>Cobrar</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     {/* Card Footer Price */}
                     <div className="flex items-center justify-between pt-1 border-t border-slate-100/70">
@@ -1169,7 +1346,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         </div>
       ) : (
         /* Modo Edición: Experiencia táctil rápida en móvil + 2 columnas claras en PC */
-        <div className="flex-1 flex flex-col md:flex-row md:overflow-hidden md:h-[calc(100vh-73px)]">
+        <div className="flex-1 flex flex-col md:flex-row md:overflow-hidden md:h-[calc(100vh-120px)] md:min-h-[540px]">
           {/* Mobile Sticky Top Header + Pane Switcher (Compacto para mozo) */}
           <div className="md:hidden bg-slate-900 text-white sticky top-0 z-20 shadow-md">
             <div className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-slate-800">
@@ -1194,11 +1371,19 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
 
               <button
                 type="button"
-                onClick={() => activeOrder && setBillingOrder(activeOrder)}
-                disabled={!activeOrder || activeOrder.items.length === 0}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 disabled:opacity-40 text-xs font-black cursor-pointer shrink-0"
+                onClick={() => activeOrder && handleRequestBilling(activeOrder)}
+                disabled={!activeOrder || !hasActiveItemsInOrder}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border disabled:opacity-40 text-xs font-black cursor-pointer shrink-0 ${
+                  activeOrder && isOrderBlockedByKitchen(activeOrder)
+                    ? 'bg-slate-800 border-slate-700 text-slate-400'
+                    : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                }`}
               >
-                <DollarSign className="w-3.5 h-3.5" />
+                {activeOrder && isOrderBlockedByKitchen(activeOrder) ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <DollarSign className="w-3.5 h-3.5" />
+                )}
                 <span>Cobrar</span>
               </button>
             </div>
@@ -1319,6 +1504,41 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                 <>
                   {activeOrder?.items.map((item) => {
                     const isHighlighted = lastHighlightedItemId === item.id;
+
+                    if (item.isVoided) {
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3 rounded-xl border border-rose-200 bg-rose-50/60 space-y-1.5 opacity-85"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+                                  <Ban className="w-2.5 h-2.5" />
+                                  Anulado
+                                </span>
+                                <p className="font-black text-xs text-rose-800 line-through truncate">
+                                  {item.quantity}x {item.productName}
+                                </p>
+                              </div>
+                              <p className="text-[10px] text-rose-700 font-semibold mt-1">
+                                {item.voidReason || 'Anulado'}
+                                {item.voidedBy ? ` · ${item.voidedBy}` : ''}
+                                {item.voidedAt ? ` · ${item.voidedAt}` : ''}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="block text-[10px] text-rose-400 line-through font-bold">
+                                {fmt(item.unitPrice * item.quantity)}
+                              </span>
+                              <span className="block text-xs font-black text-rose-700">$0</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={item.id}
@@ -1375,12 +1595,13 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleRemoveItem(item.id);
+                              handleRequestVoidItem(item);
                             }}
-                            className="text-slate-400 hover:text-rose-600 p-1.5 transition-colors ml-1 cursor-pointer"
-                            title="Quitar artículo"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/80 transition-colors ml-1 cursor-pointer shrink-0"
+                            title="Anular artículo (queda registrado para control, no se elimina)"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Ban className="w-3 h-3" />
+                            <span>Anular</span>
                           </button>
                         </div>
 
@@ -1393,6 +1614,7 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                               type="button"
                               onClick={() => handleUpdateItemQuantity(item.id, -1)}
                               className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              title={item.quantity === 1 ? 'Anular artículo' : 'Restar 1 unidad'}
                             >
                               -
                             </button>
@@ -1454,11 +1676,27 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
 
               <div className="grid grid-cols-2 gap-2">
                 <Button
-                  variant="primary"
+                  variant={activeOrder && isOrderBlockedByKitchen(activeOrder) ? 'outline' : 'primary'}
                   size="sm"
-                  onClick={() => activeOrder && setBillingOrder(activeOrder)}
-                  disabled={!activeOrder || activeOrder.items.length === 0}
-                  leftIcon={<DollarSign className="w-4 h-4" />}
+                  onClick={() => activeOrder && handleRequestBilling(activeOrder)}
+                  disabled={!activeOrder || !hasActiveItemsInOrder}
+                  leftIcon={
+                    activeOrder && isOrderBlockedByKitchen(activeOrder) ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <DollarSign className="w-4 h-4" />
+                    )
+                  }
+                  className={
+                    activeOrder && isOrderBlockedByKitchen(activeOrder)
+                      ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      : undefined
+                  }
+                  title={
+                    activeOrder && isOrderBlockedByKitchen(activeOrder)
+                      ? 'Esperando preparación en Monitor de Cocina (KDS)'
+                      : 'Cobrar comanda'
+                  }
                 >
                   Cobrar
                 </Button>
@@ -1479,14 +1717,14 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                 </Button>
               </div>
 
-              {/* Imprimir Comanda y Ticket Cliente cuando está guardada */}
-              {isOrderSaved && activeOrder && (
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 animate-fade-in">
+              {/* Imprimir Comanda e Imprimir Ticket (siempre visibles en PC y móvil) */}
+              {activeOrder && (
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => handlePrintComanda(activeOrder)}
-                    disabled={activeOrder.items.length === 0}
+                    disabled={!hasActiveItemsInOrder}
                     leftIcon={<Printer className="w-3.5 h-3.5" />}
                     className="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black py-2 transition-all shadow-md flex items-center justify-center"
                     title="Imprimir comanda para cocina/barra"
@@ -1497,12 +1735,12 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
                     variant="outline"
                     size="sm"
                     onClick={() => setTicketOrderPreview(activeOrder)}
-                    disabled={activeOrder.items.length === 0}
+                    disabled={!hasActiveItemsInOrder}
                     leftIcon={<Receipt className="w-3.5 h-3.5" />}
-                    className="text-xs text-slate-200 hover:text-white border-slate-700 hover:bg-slate-800 py-2 flex items-center justify-center"
+                    className="text-xs text-slate-100 hover:text-white border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 flex items-center justify-center font-bold"
                     title="Imprimir ticket de venta para el cliente"
                   >
-                    Ticket Cliente
+                    Imprimir Ticket
                   </Button>
                 </div>
               )}
@@ -1905,13 +2143,17 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         />
       )}
 
-      {/* Modal 5: Visor de Comanda de Cocina / Impresión A4 (con acceso directo a Editar) */}
+      {/* Modal 5: Visor de Comanda de Cocina / Impresión A4 (con acceso directo a Editar e Imprimir Ticket) */}
       {comandaOrderPreview && (
         <ComandaModal
           order={comandaOrderPreview}
           onClose={() => setComandaOrderPreview(null)}
           onConfirmSendComanda={() => handlePrintComanda(comandaOrderPreview)}
           onEditOrder={(order) => openOrderForEdit(order, 'carta')}
+          onPrintTicket={(order) => {
+            setComandaOrderPreview(null);
+            setTicketOrderPreview(order);
+          }}
         />
       )}
 
@@ -1932,7 +2174,110 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         />
       )}
 
-      {/* Modal 8: Confirmación al salir con cambios sin guardar */}
+      {/* Modal 8: Anular Artículo (no elimina para mantener el control) */}
+      {voidingItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-4 animate-fade-in"
+          onClick={() => {
+            setVoidingItem(null);
+            setVoidReasonInput('');
+          }}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
+                  <Ban className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-400 block">
+                    Control de Comandas
+                  </span>
+                  <h3 className="text-base font-black tracking-tight truncate">Anular Artículo</h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoidingItem(null);
+                  setVoidReasonInput('');
+                }}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs">
+                <p className="font-black text-rose-900">
+                  {voidingItem.quantity}x {voidingItem.productName} — {fmt(voidingItem.subtotal)}
+                </p>
+                <p className="text-[11px] text-rose-700 mt-1">
+                  El artículo quedará marcado como <strong>ANULADO ($0)</strong> en la comanda para no perder el control (no se elimina del historial).
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[11px] font-extrabold text-slate-700 block">
+                  Motivo de anulación (opcional):
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {['Error de carga', 'Cliente cambió de opinión', 'Sin stock', 'Demora'].map(
+                    (preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setVoidReasonInput(preset)}
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                          voidReasonInput === preset
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-rose-50 hover:text-rose-800'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    )
+                  )}
+                </div>
+                <TextInput
+                  value={voidReasonInput}
+                  onChange={(e) => setVoidReasonInput(e.target.value)}
+                  placeholder="Escribí el motivo de anulación..."
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setVoidingItem(null);
+                    setVoidReasonInput('');
+                  }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<Ban className="w-4 h-4" />}
+                  onClick={handleConfirmVoidItem}
+                >
+                  Confirmar Anulación
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 9: Confirmación al salir con cambios sin guardar */}
       <ConfirmModal
         isOpen={showUnsavedConfirm}
         type="warning"

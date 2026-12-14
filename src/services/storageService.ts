@@ -135,12 +135,81 @@ export const storageService = {
   },
 
   /**
-   * Elimina físicamente un archivo de Supabase Storage a partir de su URL pública o su ruta
+   * Detecta si una URL apunta a una imagen (ignorando query params)
    */
-  async deleteProductMedia(urlOrPath: string): Promise<boolean> {
+  isImageUrl(url?: string | null): boolean {
+    if (!url) return false;
+    const clean = url.trim().toLowerCase().split('?')[0];
+    return (
+      clean.startsWith('data:image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/.test(clean)
+    );
+  },
+
+  /**
+   * Verifica si una URL de Storage sigue siendo referenciada por otro registro
+   * (ej: productos/producciones/combos duplicados) para evitar borrar archivos compartidos.
+   */
+  async isUrlReferencedByOthers(
+    url: string,
+    options?: {
+      table?: 'sale_products' | 'production_products' | 'combos';
+      excludeId?: string;
+    }
+  ): Promise<boolean> {
+    if (!url) return false;
+    try {
+      const excludeId = options?.excludeId;
+      const tablesToCheck: Array<'sale_products' | 'production_products' | 'combos'> =
+        options?.table
+          ? [options.table]
+          : ['sale_products', 'production_products', 'combos'];
+
+      for (const tbl of tablesToCheck) {
+        let query = supabase.from(tbl).select('id');
+        if (tbl === 'combos') {
+          query = query.eq('image_url', url);
+        } else {
+          query = query.or(
+            `image_url.eq.${url},recipe_file_url.eq.${url},video_url.eq.${url}`
+          );
+        }
+        if (excludeId) {
+          query = query.neq('id', excludeId);
+        }
+        const { data, error } = await query.limit(1);
+        if (error) {
+          // Si no se puede verificar, preferimos no borrar físicamente para no romper otros registros
+          console.warn(`No se pudo verificar referencias en ${tbl}:`, error.message);
+          return true;
+        }
+        if (data && data.length > 0) {
+          return true;
+        }
+      }
+      return false;
+    } catch (err) {
+      console.warn('Error verificando referencias compartidas en Storage:', err);
+      return true;
+    }
+  },
+
+  /**
+   * Elimina físicamente un archivo de Supabase Storage a partir de su URL pública o su ruta,
+   * protegiendo archivos compartidos por registros duplicados.
+   */
+  async deleteProductMedia(
+    urlOrPath: string,
+    options?: {
+      table?: 'sale_products' | 'production_products' | 'combos';
+      excludeId?: string;
+    }
+  ): Promise<boolean> {
     if (!urlOrPath) return false;
     try {
       let pathToDelete = urlOrPath;
+      let publicUrlToCheck = urlOrPath;
+
       if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
         const extracted = this.extractPathFromUrl(urlOrPath);
         if (!extracted) {
@@ -148,6 +217,16 @@ export const storageService = {
           return false;
         }
         pathToDelete = extracted;
+      } else {
+        const { data: pub } = supabase.storage.from(BUCKET_NAME).getPublicUrl(urlOrPath);
+        publicUrlToCheck = pub.publicUrl;
+      }
+
+      // Evitar borrar el archivo físico si otro producto/producción/combo aún apunta a esta misma URL
+      const shared = await this.isUrlReferencedByOthers(publicUrlToCheck, options);
+      if (shared) {
+        console.info(`Archivo conservado en Storage porque sigue en uso por otro registro: ${pathToDelete}`);
+        return false;
       }
 
       const { error } = await supabase.storage
@@ -167,10 +246,10 @@ export const storageService = {
   },
 
   /**
-   * Elimina todos los archivos contenidos en la carpeta del producto:
-   * Ventas/Carta/[codigoCarta]/
+   * Elimina los archivos contenidos en la carpeta del producto:
+   * Ventas/Carta/[codigoCarta]/ (solo aquellos no referenciados por otros productos)
    */
-  async deleteProductFolder(productCode: string): Promise<boolean> {
+  async deleteProductFolder(productCode: string, excludeId?: string): Promise<boolean> {
     if (!productCode) return false;
     try {
       const cleanCode = sanitizePathSegment(productCode);
@@ -190,7 +269,22 @@ export const storageService = {
         return true;
       }
 
-      const pathsToRemove = files.map((f) => `${folderPath}/${f.name}`);
+      const pathsToRemove: string[] = [];
+      for (const f of files) {
+        if (!f.name || f.name === '.emptyFolderPlaceholder') continue;
+        const fullPath = `${folderPath}/${f.name}`;
+        const { data: pub } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fullPath);
+        const shared = await this.isUrlReferencedByOthers(pub.publicUrl, {
+          table: 'sale_products',
+          excludeId,
+        });
+        if (!shared) {
+          pathsToRemove.push(fullPath);
+        }
+      }
+
+      if (pathsToRemove.length === 0) return true;
+
       const { error: removeError } = await supabase.storage
         .from(BUCKET_NAME)
         .remove(pathsToRemove);
@@ -208,10 +302,10 @@ export const storageService = {
   },
 
   /**
-   * Elimina todos los archivos contenidos en la carpeta de la producción:
-   * Ventas/Producciones/[codigoProduccion]/
+   * Elimina los archivos contenidos en la carpeta de la producción:
+   * Ventas/Producciones/[codigoProduccion]/ (solo aquellos no referenciados por otras producciones)
    */
-  async deleteProductionFolder(productionCode: string): Promise<boolean> {
+  async deleteProductionFolder(productionCode: string, excludeId?: string): Promise<boolean> {
     if (!productionCode) return false;
     try {
       const cleanCode = sanitizePathSegment(productionCode);
@@ -231,7 +325,22 @@ export const storageService = {
         return true;
       }
 
-      const pathsToRemove = files.map((f) => `${folderPath}/${f.name}`);
+      const pathsToRemove: string[] = [];
+      for (const f of files) {
+        if (!f.name || f.name === '.emptyFolderPlaceholder') continue;
+        const fullPath = `${folderPath}/${f.name}`;
+        const { data: pub } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fullPath);
+        const shared = await this.isUrlReferencedByOthers(pub.publicUrl, {
+          table: 'production_products',
+          excludeId,
+        });
+        if (!shared) {
+          pathsToRemove.push(fullPath);
+        }
+      }
+
+      if (pathsToRemove.length === 0) return true;
+
       const { error: removeError } = await supabase.storage
         .from(BUCKET_NAME)
         .remove(pathsToRemove);
@@ -404,16 +513,17 @@ export const storageService = {
   },
 
   /**
-   * Elimina un archivo multimedia de combo en Storage
+   * Elimina un archivo multimedia de combo en Storage (protegiendo URLs compartidas)
    */
-  async deleteComboMedia(urlOrPath: string): Promise<boolean> {
-    return this.deleteProductMedia(urlOrPath);
+  async deleteComboMedia(urlOrPath: string, excludeId?: string): Promise<boolean> {
+    return this.deleteProductMedia(urlOrPath, { table: 'combos', excludeId });
   },
 
   /**
-   * Elimina toda la carpeta física de un combo: Ventas/Combos/[codigoCombo]
+   * Elimina la carpeta física de un combo: Ventas/Combos/[codigoCombo]
+   * (solo archivos no referenciados por otros combos)
    */
-  async deleteComboFolder(comboCode: string): Promise<boolean> {
+  async deleteComboFolder(comboCode: string, excludeId?: string): Promise<boolean> {
     try {
       const cleanCode = sanitizePathSegment(comboCode);
       const folderPath = `Ventas/Combos/${cleanCode}`;
@@ -424,7 +534,22 @@ export const storageService = {
 
       if (error || !files || files.length === 0) return true;
 
-      const filePaths = files.map((f) => `${folderPath}/${f.name}`);
+      const filePaths: string[] = [];
+      for (const f of files) {
+        if (!f.name || f.name === '.emptyFolderPlaceholder') continue;
+        const fullPath = `${folderPath}/${f.name}`;
+        const { data: pub } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fullPath);
+        const shared = await this.isUrlReferencedByOthers(pub.publicUrl, {
+          table: 'combos',
+          excludeId,
+        });
+        if (!shared) {
+          filePaths.push(fullPath);
+        }
+      }
+
+      if (filePaths.length === 0) return true;
+
       const { error: delError } = await supabase.storage
         .from(BUCKET_NAME)
         .remove(filePaths);

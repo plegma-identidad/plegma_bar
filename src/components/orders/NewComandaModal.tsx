@@ -85,6 +85,7 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
     activeSaleTypes.find((st) => st.id === selectedSaleTypeId) || activeSaleTypes[0];
 
   const [sectorFilter, setSectorFilter] = useState<string>('Todos');
+  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'available' | 'occupied'>('all');
   const [showSalonClientPicker, setShowSalonClientPicker] = useState<boolean>(false);
   const sectorsContainerRef = React.useRef<HTMLDivElement>(null);
   const isDraggingSectorsRef = React.useRef<boolean>(false);
@@ -95,9 +96,17 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
 
   // Comprobar si una mesa ya tiene una comanda activa en curso
   const findExistingOrderForTable = useMemo(() => {
-    const openOrders = (existingOrders || []).filter(
-      (o) => o && o.status !== 'Facturado' && o.status !== 'Cancelado'
-    );
+    const openOrders = (existingOrders || []).filter((o) => {
+      if (!o) return false;
+      const st = String(o.status || '').trim().toLowerCase();
+      if (st === 'facturado' || st === 'cancelado' || st === 'cerrado' || st === 'anulado') {
+        return false;
+      }
+      if (o.billingDetails && (o.billingDetails.billedAt || o.billingDetails.ticketNumber)) {
+        return false;
+      }
+      return true;
+    });
 
     return (table: RestaurantTableConfig): SaleOrder | undefined => {
       const tableDigits =
@@ -155,10 +164,30 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
     return set.size > 1 ? ['Todos', ...Array.from(set)] : [];
   }, [activeTables]);
 
-  const visibleTables = useMemo(() => {
+  const sectorTables = useMemo(() => {
     if (sectorFilter === 'Todos') return activeTables;
     return activeTables.filter((t) => (t.siteName || '').trim() === sectorFilter);
   }, [activeTables, sectorFilter]);
+
+  const { availableCount, occupiedCount } = useMemo(() => {
+    let available = 0;
+    let occupied = 0;
+    sectorTables.forEach((t) => {
+      if (findExistingOrderForTable(t)) occupied += 1;
+      else available += 1;
+    });
+    return { availableCount: available, occupiedCount: occupied };
+  }, [sectorTables, findExistingOrderForTable]);
+
+  const visibleTables = useMemo(() => {
+    if (tableStatusFilter === 'available') {
+      return sectorTables.filter((t) => !findExistingOrderForTable(t));
+    }
+    if (tableStatusFilter === 'occupied') {
+      return sectorTables.filter((t) => Boolean(findExistingOrderForTable(t)));
+    }
+    return sectorTables;
+  }, [sectorTables, tableStatusFilter, findExistingOrderForTable]);
 
   // Auto-cargar dirección del cliente al seleccionar canal Delivery o cambiar de cliente
   React.useEffect(() => {
@@ -297,11 +326,11 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/70 backdrop-blur-xs sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-4 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-xl w-full max-h-[92dvh] overflow-hidden flex flex-col border border-slate-200"
+        className="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-[90dvh] overflow-hidden flex flex-col border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -419,17 +448,66 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
                 </div>
               )}
 
-              {/* Leyenda compacta */}
+              {/* Filtros interactivos de estado (Disponibles / Ocupadas) + selector de cliente */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                    Libre
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                    Ocupada (abre comanda)
-                  </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTableStatusFilter((prev) => (prev === 'available' ? 'all' : 'available'))
+                    }
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                      tableStatusFilter === 'available'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-black'
+                        : 'bg-emerald-50/80 text-emerald-800 border-emerald-200 hover:bg-emerald-100 font-bold'
+                    }`}
+                    title="Filtrar solo mesas disponibles de este sector (clic de nuevo para ver todas)"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        tableStatusFilter === 'available' ? 'bg-white' : 'bg-emerald-500'
+                      }`}
+                    />
+                    <span>Disponibles</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                        tableStatusFilter === 'available'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-emerald-200/70 text-emerald-900'
+                      }`}
+                    >
+                      {availableCount}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTableStatusFilter((prev) => (prev === 'occupied' ? 'all' : 'occupied'))
+                    }
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                      tableStatusFilter === 'occupied'
+                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs font-black'
+                        : 'bg-amber-50/80 text-amber-900 border-amber-200 hover:bg-amber-100 font-bold'
+                    }`}
+                    title="Filtrar solo mesas ocupadas de este sector (clic de nuevo para ver todas)"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        tableStatusFilter === 'occupied' ? 'bg-slate-950' : 'bg-amber-500'
+                      }`}
+                    />
+                    <span>Ocupadas</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                        tableStatusFilter === 'occupied'
+                          ? 'bg-slate-950/15 text-slate-950'
+                          : 'bg-amber-200/70 text-amber-950'
+                      }`}
+                    >
+                      {occupiedCount}
+                    </span>
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -466,8 +544,23 @@ export const NewComandaModal: React.FC<NewComandaModalProps> = ({
 
               {/* Grilla táctil de mesas */}
               {visibleTables.length === 0 ? (
-                <div className="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-500">
-                  No hay mesas activas configuradas en este sector.
+                <div className="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-500 space-y-2">
+                  <p>
+                    {tableStatusFilter === 'occupied'
+                      ? 'No hay mesas ocupadas en este sector.'
+                      : tableStatusFilter === 'available'
+                      ? 'No hay mesas disponibles en este sector.'
+                      : 'No hay mesas activas configuradas en este sector.'}
+                  </p>
+                  {tableStatusFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setTableStatusFilter('all')}
+                      className="px-3 py-1 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold hover:bg-slate-800 transition cursor-pointer"
+                    >
+                      Ver todas las mesas del sector
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">

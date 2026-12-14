@@ -418,21 +418,21 @@ export const ComboComandaModal: React.FC<ComboComandaModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn overflow-y-auto font-sans">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[1240px] overflow-hidden my-4 flex flex-col max-h-[92vh] animate-scaleUp">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn overflow-hidden font-sans">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[1280px] overflow-hidden my-1 sm:my-4 flex flex-col max-h-[94vh] sm:max-h-[92vh] animate-scaleUp">
         
         {/* Encabezado Estilo UI de Plegma */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center shrink-0">
-              <Layers className="w-5 h-5" />
+        <div className="px-3.5 py-3 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-white shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-base md:text-lg text-slate-900 tracking-tight">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm sm:text-base md:text-lg text-slate-900 tracking-tight truncate">
                 Configuración del Combo
               </h3>
-              <p className="text-xs text-slate-500 font-medium">
-                Personaliza las opciones y adicionales de <span className="text-slate-800 font-bold">{activeCombo.name}</span>
+              <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">
+                Personaliza las opciones de <span className="text-slate-800 font-bold">{activeCombo.name}</span>
               </p>
             </div>
           </div>
@@ -440,29 +440,29 @@ export const ComboComandaModal: React.FC<ComboComandaModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="p-1.5 sm:p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
             title="Cerrar"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Contenido Principal: Grilla Horizontal de 5 Tarjetas */}
-        <div className="p-4 sm:p-6 overflow-y-auto overflow-x-auto flex-1 space-y-4 bg-slate-50/40">
+        {/* Contenido Principal: Responsive sin scroll lateral en móvil, panel lateral + grilla amplia de 2 columnas en PC */}
+        <div className="p-3 sm:p-5 lg:p-6 overflow-y-auto overflow-x-hidden no-scrollbar flex-1 space-y-3 sm:space-y-4 bg-slate-50/40">
           {validationError && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2 animate-shake">
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2 animate-shake">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{validationError}</span>
             </div>
           )}
 
-          {/* Fila Horizontal de Tarjetas */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 items-stretch min-w-[780px] lg:min-w-0">
+          {/* Layout adaptable: columna única en móvil, sidebar + grilla amplia de 2 columnas en PC para leer todos los nombres completos */}
+          <div className="flex flex-col lg:flex-row gap-3 sm:gap-4 lg:gap-5 items-stretch lg:items-start w-full min-w-0">
             
-            {/* TARJETA 0: Vista General del Combo (Izquierda) */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col justify-between space-y-3">
-              <div className="space-y-3">
-                <div className="aspect-16/11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative flex items-center justify-center shadow-inner">
+            {/* TARJETA 0: Vista General del Combo (compacta horizontal en cel/tablet, sidebar fija en PC) */}
+            <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-3 w-full lg:w-[270px] xl:w-[290px] shrink-0 lg:sticky lg:top-0 min-w-0">
+              <div className="flex flex-row lg:flex-col items-center lg:items-stretch gap-3 min-w-0">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 lg:w-full lg:h-auto lg:aspect-16/11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative flex items-center justify-center shadow-inner shrink-0">
                   {activeCombo.imageUrl ? (
                     <img
                       src={activeCombo.imageUrl}
@@ -470,24 +470,24 @@ export const ComboComandaModal: React.FC<ComboComandaModalProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="text-center p-3 text-slate-300">
-                      <Layers className="w-10 h-10 mx-auto mb-1 stroke-1" />
-                      <span className="text-[10px] font-bold text-slate-400">Combo Plegma</span>
+                    <div className="text-center p-1.5 lg:p-3 text-slate-300">
+                      <Layers className="w-6 h-6 lg:w-10 lg:h-10 mx-auto lg:mb-1 stroke-1" />
+                      <span className="hidden lg:inline text-[10px] font-bold text-slate-400">Combo Plegma</span>
                     </div>
                   )}
                 </div>
 
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 inline-block mb-1">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 inline-block mb-0.5 lg:mb-1">
                     {activeCombo.category || 'Combos'}
                   </span>
-                  <h4 className="text-sm font-black text-slate-900 leading-snug">
+                  <h4 className="text-sm lg:text-base font-black text-slate-900 leading-snug">
                     {activeCombo.name}
                   </h4>
-                  <p className="text-lg font-black text-slate-900 mt-1 font-mono tracking-tight">
+                  <p className="text-base lg:text-lg font-black text-slate-900 mt-0.5 lg:mt-1 font-mono tracking-tight">
                     {fmt(activeCombo.sellingPrice)}
                   </p>
-                  <p className="text-[11px] text-slate-500 mt-1.5 font-medium leading-relaxed">
+                  <p className="text-[11px] text-slate-500 mt-0.5 lg:mt-1.5 font-medium leading-snug lg:leading-relaxed line-clamp-2 lg:line-clamp-none">
                     {activeCombo.description ||
                       sections.map((s) => s.name).join(' + ') ||
                       'Selección completa de pasos y opciones'}
@@ -495,228 +495,299 @@ export const ComboComandaModal: React.FC<ComboComandaModalProps> = ({
                 </div>
               </div>
 
+              {/* Resumen en vivo de opciones seleccionadas (visible en PC para control rápido) */}
+              <div className="hidden lg:block pt-3 border-t border-slate-100 space-y-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                  Selección Actual
+                </span>
+                <div className="space-y-1 max-h-44 overflow-y-auto no-scrollbar pr-0.5">
+                  {sections.map((sec) => {
+                    const secMap = quantities[sec.id] || {};
+                    const picked = (sec.items || []).filter((it) => (secMap[it.id] || 0) > 0);
+                    return (
+                      <div key={sec.id} className="text-[11px] leading-snug">
+                        <span className="font-bold text-slate-500">{sec.name}: </span>
+                        {picked.length > 0 ? (
+                          <span className="font-semibold text-slate-800">
+                            {picked
+                              .map((it) => {
+                                const q = secMap[it.id] || 0;
+                                return q > 1 ? `${q}x ${it.componentName}` : it.componentName;
+                              })
+                              .join(', ')}
+                          </span>
+                        ) : (
+                          <span className="italic text-slate-400">Sin elegir</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {activeCombo.code && (
-                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-mono">
-                  <span>Código:</span>
-                  <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
+                <div className="hidden lg:flex pt-2.5 border-t border-slate-100 items-center justify-between gap-2 text-[11px] text-slate-400 font-mono">
+                  <span className="shrink-0">Código:</span>
+                  <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md break-all text-right">
                     {activeCombo.code}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* SECCIONES CONFIGURABLES 1, 2, 3 y 4 */}
-            {sections.map((sec, sIdx) => {
-              const max = sec.maxQuantity || 1;
-              const isSingle = max === 1 && sec.required;
-              const isCounter = max > 1;
-              const isOptional = !sec.required;
-              const itemMap = quantities[sec.id] || {};
+            {/* SECCIONES CONFIGURABLES: 1 columna en móvil, 2 columnas amplias en tablet/PC para mostrar cada opción completa */}
+            <div className="flex-1 min-w-0 w-full grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+              {sections.map((sec, sIdx) => {
+                const max = sec.maxQuantity || 1;
+                const min = sec.minQuantity || (sec.required ? 1 : 0);
+                const isSingle = max === 1 && sec.required;
+                const isCounter = max > 1;
+                const isOptional = !sec.required;
+                const itemMap = quantities[sec.id] || {};
+                const selectedCount: number = (Object.values(itemMap) as number[]).reduce(
+                  (acc: number, q: number) => acc + (Number(q) || 0),
+                  0
+                );
+                const isFulfilled = !sec.required || selectedCount >= min;
 
-              return (
-                <div
-                  key={sec.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-3"
-                >
-                  <div>
-                    {/* Encabezado de la Columna */}
-                    <div className="flex items-baseline justify-between gap-1 pb-2.5 border-b border-slate-100">
-                      <div className="flex items-baseline gap-1.5 min-w-0">
-                        <span className="text-xs font-black text-amber-600">
-                          {sIdx + 1}.
-                        </span>
-                        <span className="text-xs font-extrabold text-slate-900 truncate" title={sec.name}>
-                          {sec.name}
+                return (
+                  <div
+                    key={sec.id}
+                    className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-2.5 sm:space-y-3 min-w-0"
+                  >
+                    <div>
+                      {/* Encabezado de la Sección */}
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                        <div className="flex items-baseline gap-1.5 min-w-0">
+                          <span className="text-xs sm:text-sm font-black text-amber-600 shrink-0">
+                            {sIdx + 1}.
+                          </span>
+                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug break-words">
+                            {sec.name}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full border ${
+                            isOptional
+                              ? 'bg-slate-50 text-slate-500 border-slate-200'
+                              : isFulfilled
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {isOptional
+                            ? selectedCount > 0
+                              ? `Opcional (${selectedCount})`
+                              : 'Opcional'
+                            : isCounter
+                            ? `${selectedCount}/${max} elegidos`
+                            : `Elegí ${max}`}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 font-bold whitespace-nowrap">
-                        {isOptional ? '(Opcional)' : `(Elegí ${max})`}
-                      </span>
-                    </div>
 
-                    {/* Lista de Opciones de la Sección */}
-                    <div className="space-y-2 mt-3">
-                      {(!sec.items || sec.items.length === 0) ? (
-                        <p className="text-xs text-slate-400 italic py-4 text-center">
-                          Sin opciones
-                        </p>
-                      ) : (
-                        sec.items.map((it) => {
-                          const isAvail = it.available !== false && it.isAvailable !== false;
-                          const currentQty = itemMap[it.id] || 0;
-                          const isSelected = currentQty > 0;
+                      {/* Lista de Opciones de la Sección */}
+                      <div className="space-y-2 mt-3">
+                        {(!sec.items || sec.items.length === 0) ? (
+                          <p className="text-xs text-slate-400 italic py-4 text-center">
+                            Sin opciones
+                          </p>
+                        ) : (
+                          sec.items.map((it) => {
+                            const isAvail = it.available !== false && it.isAvailable !== false;
+                            const currentQty = itemMap[it.id] || 0;
+                            const isSelected = currentQty > 0;
+                            const extraPriceNum = Number(it.extraPrice) || 0;
 
-                          // CASO 1: Radio Buttons (maxQuantity === 1) ej. Tipo de café, Dips
-                          if (isSingle) {
+                            // CASO 1: Radio Buttons (maxQuantity === 1) ej. Tipo de café, Infusiones
+                            if (isSingle) {
+                              return (
+                                <button
+                                  type="button"
+                                  key={it.id}
+                                  onClick={() => isAvail && handleSelectRadio(sec.id, it.id)}
+                                  disabled={!isAvail}
+                                  className={`w-full py-2.5 px-3 rounded-xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                                    isSelected
+                                      ? 'border-amber-500 bg-amber-50/50 text-slate-950 font-bold shadow-2xs'
+                                      : !isAvail
+                                      ? 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed opacity-50'
+                                      : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700 font-medium'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    {/* Radio Button Azul con Punto Blanco */}
+                                    <span
+                                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition ${
+                                        isSelected
+                                          ? 'border-blue-600 bg-blue-600'
+                                          : 'border-slate-300 bg-white'
+                                      }`}
+                                    >
+                                      {isSelected && (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                                      )}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <span className="text-xs sm:text-[13px] leading-snug break-words whitespace-normal block">
+                                        {it.componentName}
+                                      </span>
+                                      {extraPriceNum > 0 && (
+                                        <span className="text-[11px] font-bold text-amber-700 block">
+                                          + {fmtExtra(extraPriceNum)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Foto Miniatura a la derecha */}
+                                  {it.imageUrl && (
+                                    <img
+                                      src={it.imageUrl}
+                                      alt={it.componentName}
+                                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                    />
+                                  )}
+                                </button>
+                              );
+                            }
+
+                            // CASO 2: Contadores [-] [cant] [+] para Panificados, Dips, Soda/Jugo, etc.
+                            if (isCounter) {
+                              return (
+                                <div
+                                  key={it.id}
+                                  className={`p-2.5 rounded-xl border transition flex items-center justify-between gap-2.5 ${
+                                    isSelected
+                                      ? 'border-amber-300 bg-amber-50/40 text-slate-900 font-bold'
+                                      : 'border-slate-200 bg-white text-slate-700'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    {it.imageUrl ? (
+                                      <img
+                                        src={it.imageUrl}
+                                        alt={it.componentName}
+                                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                      />
+                                    ) : (
+                                      <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center text-xs font-black shrink-0">
+                                        🥐
+                                      </span>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <span className="text-xs sm:text-[13px] font-semibold text-slate-800 leading-snug break-words whitespace-normal block">
+                                        {it.componentName}
+                                      </span>
+                                      {extraPriceNum > 0 && (
+                                        <span className="text-[11px] font-bold text-amber-700 block">
+                                          + {fmtExtra(extraPriceNum)} c/u
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Controles [-] [cant] [+] */}
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateQuantity(sec, it.id, -1)}
+                                      disabled={currentQty === 0}
+                                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-black transition cursor-pointer ${
+                                        currentQty > 0
+                                          ? 'border-rose-400 bg-white text-rose-600 hover:bg-rose-50'
+                                          : 'border-slate-200 bg-slate-100 text-slate-300 cursor-not-allowed'
+                                      }`}
+                                    >
+                                      -
+                                    </button>
+                                    <span className="w-5 text-center font-bold text-xs sm:text-sm text-slate-900">
+                                      {currentQty}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateQuantity(sec, it.id, 1)}
+                                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-black transition cursor-pointer ${
+                                        currentQty > 0
+                                          ? 'border-rose-400 bg-white text-rose-600 hover:bg-rose-50'
+                                          : 'border-slate-200 bg-slate-100 text-slate-500 hover:border-rose-400 hover:text-rose-600'
+                                      }`}
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            // CASO 3: Checkboxes Cuadrados para Adicionales (Opcional)
                             return (
                               <button
                                 type="button"
                                 key={it.id}
-                                onClick={() => isAvail && handleSelectRadio(sec.id, it.id)}
+                                onClick={() => isAvail && handleToggleCheckbox(sec.id, it.id)}
                                 disabled={!isAvail}
-                                className={`w-full py-2 px-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 cursor-pointer ${
+                                className={`w-full py-2.5 px-3 rounded-xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
                                   isSelected
-                                    ? 'border-amber-500 bg-amber-50/50 text-slate-950 font-bold shadow-2xs'
-                                    : !isAvail
-                                    ? 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed opacity-50'
+                                    ? 'border-amber-500 bg-amber-50/40 text-slate-950 font-bold'
                                     : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700 font-medium'
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {/* Radio Button Azul con Punto Blanco como en la Imagen */}
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  {/* Checkbox cuadrado */}
                                   <span
-                                    className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition ${
+                                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
                                       isSelected
-                                        ? 'border-blue-600 bg-blue-600'
+                                        ? 'border-amber-500 bg-amber-500 text-slate-950'
                                         : 'border-slate-300 bg-white'
                                     }`}
                                   >
-                                    {isSelected && (
-                                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                                    )}
+                                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                                   </span>
-                                  <span className="text-xs truncate">{it.componentName}</span>
-                                </div>
-
-                                {/* Foto Miniatura a la derecha */}
-                                {it.imageUrl && (
-                                  <img
-                                    src={it.imageUrl}
-                                    alt={it.componentName}
-                                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                                  />
-                                )}
-                              </button>
-                            );
-                          }
-
-                          // CASO 2: Contadores [-] [cant] [+] para Acompañamiento (Elegí 2)
-                          if (isCounter) {
-                            return (
-                              <div
-                                key={it.id}
-                                className={`p-2 rounded-xl border transition flex items-center justify-between gap-2 ${
-                                  isSelected
-                                    ? 'border-amber-300 bg-amber-50/30 text-slate-900 font-bold'
-                                    : 'border-slate-200 bg-white text-slate-700'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  {it.imageUrl ? (
-                                    <img
-                                      src={it.imageUrl}
-                                      alt={it.componentName}
-                                      className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0"
-                                    />
-                                  ) : (
-                                    <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center text-[10px] font-black shrink-0">
-                                      🥐
-                                    </span>
-                                  )}
-                                  <span className="text-xs font-medium text-slate-800 truncate">
+                                  <span className="text-xs sm:text-[13px] leading-snug break-words whitespace-normal">
                                     {it.componentName}
                                   </span>
                                 </div>
 
-                                {/* Controles [-] [cant] [+] con estilo Fiel a la Captura */}
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateQuantity(sec, it.id, -1)}
-                                    disabled={currentQty === 0}
-                                    className={`w-6 h-6 rounded-lg border flex items-center justify-center text-xs font-black transition cursor-pointer ${
-                                      currentQty > 0
-                                        ? 'border-rose-400 bg-white text-rose-600 hover:bg-rose-50'
-                                        : 'border-slate-200 bg-slate-100 text-slate-300 cursor-not-allowed'
-                                    }`}
-                                  >
-                                    -
-                                  </button>
-                                  <span className="w-4 text-center font-bold text-xs text-slate-900">
-                                    {currentQty}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateQuantity(sec, it.id, 1)}
-                                    className={`w-6 h-6 rounded-lg border flex items-center justify-center text-xs font-black transition cursor-pointer ${
-                                      currentQty > 0
-                                        ? 'border-rose-400 bg-white text-rose-600 hover:bg-rose-50'
-                                        : 'border-slate-200 bg-slate-100 text-slate-400 hover:border-rose-400 hover:text-rose-600'
-                                    }`}
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // CASO 3: Checkboxes Cuadrados para Adicionales (Opcional)
-                          return (
-                            <button
-                              type="button"
-                              key={it.id}
-                              onClick={() => isAvail && handleToggleCheckbox(sec.id, it.id)}
-                              disabled={!isAvail}
-                              className={`w-full py-2 px-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 cursor-pointer ${
-                                isSelected
-                                  ? 'border-amber-500 bg-amber-50/40 text-slate-950 font-bold'
-                                  : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700 font-medium'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                {/* Checkbox cuadrado */}
-                                <span
-                                  className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
-                                    isSelected
-                                      ? 'border-amber-500 bg-amber-500 text-slate-950'
-                                      : 'border-slate-300 bg-white'
-                                  }`}
-                                >
-                                  {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                <span className="font-semibold text-xs text-slate-900 shrink-0">
+                                  {extraPriceNum > 0 ? `+ ${fmtExtra(extraPriceNum)}` : 'Incluido'}
                                 </span>
-                                <span className="text-xs truncate">{it.componentName}</span>
-                              </div>
-
-                              <span className="font-semibold text-xs text-slate-900 shrink-0">
-                                {Number(it.extraPrice) > 0 ? `+ ${fmtExtra(it.extraPrice)}` : 'Incluido'}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Footer con Resumen de Precio y Botones de la Carpeta UI */}
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div className="flex items-baseline gap-2.5">
+        <div className="px-3.5 py-3 sm:px-6 sm:py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center justify-between sm:justify-start sm:items-baseline gap-2 flex-wrap">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                 Total del Combo
               </span>
-              <p className="text-2xl font-black text-slate-900 font-mono tracking-tight">
+              <p className="text-xl sm:text-2xl font-black text-slate-900 font-mono tracking-tight">
                 {fmt(totalPrice)}
               </p>
             </div>
             {totalPrice > activeCombo.sellingPrice && (
-              <span className="text-xs font-bold text-amber-700 bg-amber-100/70 px-2 py-0.5 rounded-md border border-amber-300">
+              <span className="text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-100/70 px-2 py-0.5 rounded-md border border-amber-300">
                 (+ {fmt(totalPrice - activeCombo.sellingPrice)} recargos)
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <Button
               variant="outline"
               size="md"
               onClick={onClose}
-              className="flex-1 sm:flex-none"
+              className="flex-1 sm:flex-none justify-center text-xs sm:text-sm"
             >
               Cancelar
             </Button>
@@ -724,10 +795,11 @@ export const ComboComandaModal: React.FC<ComboComandaModalProps> = ({
               variant="primary"
               size="md"
               onClick={handleConfirm}
-              leftIcon={<ShoppingBag className="w-4 h-4" />}
-              className="flex-1 sm:flex-none"
+              leftIcon={<ShoppingBag className="w-4 h-4 shrink-0" />}
+              className="flex-2 sm:flex-none justify-center text-xs sm:text-sm whitespace-nowrap"
             >
-              Confirmar & Agregar a Comanda
+              <span className="sm:hidden">Confirmar</span>
+              <span className="hidden sm:inline">Confirmar & Agregar a Comanda</span>
             </Button>
           </div>
         </div>

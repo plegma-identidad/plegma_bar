@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Provider, DayOfWeek } from '../types';
 import { SelectWithInlineAdd } from './ui/Form';
 import { storageService } from '../services/storageService';
+import { providersService } from '../services/providersService';
 import { X, Building2, Save, Calendar, CreditCard, Camera, Upload, Trash2 } from 'lucide-react';
 
 interface ProviderEditModalProps {
@@ -16,7 +17,7 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
   providerToEdit,
   onClose,
 }) => {
-  const { addOrUpdateProvider } = useApp();
+  const { providers, addOrUpdateProvider } = useApp();
 
   const [name, setName] = useState(providerToEdit?.name || '');
   const [commercialName, setCommercialName] = useState(providerToEdit?.commercialName || '');
@@ -37,6 +38,7 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
   );
   const [logoUrl, setLogoUrl] = useState<string>(providerToEdit?.logoUrl || '');
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -56,44 +58,54 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSaving) return;
 
     const newProv: Provider = {
+      ...(providerToEdit || {}),
       id: providerToEdit?.id || 'prov-' + Date.now(),
-      code: providerToEdit?.code || 'PRV-' + Math.floor(100 + Math.random() * 900),
-      name,
-      commercialName: commercialName || name,
+      code: providerToEdit?.code || providersService.generateNextCode(providers),
+      name: name.trim(),
+      commercialName: commercialName.trim() || name.trim(),
       rubro,
       logoUrl: logoUrl.trim() || undefined,
       contactName: contactName || 'Representante Ventas',
       phone: phone || '+54 11 4000-0000',
       whatsapp: whatsapp || '5491140000000',
-      email: 'ventas@proveedor.com.ar',
+      email: providerToEdit?.email || 'ventas@proveedor.com.ar',
       cuit: cuit || '30-11223344-5',
-      address: 'Av. Corrientes 2000, CABA',
+      address: providerToEdit?.address || 'Av. Corrientes 2000, CABA',
       orderDays: orderDays.length > 0 ? orderDays : ['Lunes'],
       deliveryDays: deliveryDays.length > 0 ? deliveryDays : ['Martes'],
       priority: providerToEdit?.priority || 1,
-      purchaseFrequency: 'Semanal',
+      purchaseFrequency: providerToEdit?.purchaseFrequency || 'Semanal',
       cutoffTime,
-      habitualLeadTimeDays: 1,
-      currentAccount: true,
-      acceptsCash: true,
-      acceptsTransfer: true,
-      acceptsCheque: true,
-      paymentTermDays: 14,
+      habitualLeadTimeDays: providerToEdit?.habitualLeadTimeDays ?? 1,
+      currentAccount: providerToEdit?.currentAccount ?? true,
+      acceptsCash: providerToEdit?.acceptsCash ?? true,
+      acceptsTransfer: providerToEdit?.acceptsTransfer ?? true,
+      acceptsCheque: providerToEdit?.acceptsCheque ?? true,
+      paymentTermDays: providerToEdit?.paymentTermDays ?? 14,
       paymentCondition,
-      bankName: 'Banco Galicia',
-      accountOwner: commercialName || name,
-      alias: name.toUpperCase().replace(/\s+/g, '.') + '.GALICIA',
-      active: true,
+      bankName: providerToEdit?.bankName || 'Banco Galicia',
+      accountOwner: providerToEdit?.accountOwner || commercialName || name,
+      alias: providerToEdit?.alias || name.toUpperCase().replace(/\s+/g, '.') + '.GALICIA',
+      active: providerToEdit?.active ?? true,
     };
 
-    addOrUpdateProvider(newProv);
-    alert('Proveedor guardado exitosamente.');
-    onClose();
+    setIsSaving(true);
+    try {
+      const saved = await addOrUpdateProvider(newProv);
+      if (!saved) {
+        alert('No se pudo guardar el proveedor. Revisa la conexión o intenta nuevamente.');
+        return;
+      }
+      alert('Proveedor guardado exitosamente.');
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -271,10 +283,11 @@ export const ProviderEditModal: React.FC<ProviderEditModalProps> = ({
           </button>
           <button
             type="submit"
-            className="w-full sm:w-auto px-5 py-2.5 bg-orange-600 text-white font-extrabold text-xs rounded-xl hover:bg-orange-700 shadow-md flex items-center justify-center gap-1.5"
+            disabled={isSaving}
+            className="w-full sm:w-auto px-5 py-2.5 bg-orange-600 text-white font-extrabold text-xs rounded-xl hover:bg-orange-700 disabled:opacity-60 shadow-md flex items-center justify-center gap-1.5"
           >
             <Save className="w-4 h-4" />
-            <span>Guardar Proveedor</span>
+            <span>{isSaving ? 'Guardando...' : 'Guardar Proveedor'}</span>
           </button>
         </div>
       </form>

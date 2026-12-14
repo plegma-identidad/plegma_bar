@@ -1054,6 +1054,7 @@ export interface SaleProduct {
   productType: SaleProductType;
   category: string;
   subcategory: string;
+  kitchenName?: string; // Cocina asignada (Maestro de Cocinas / KDS)
   sellingPrice: number;
   costPrice: number;
   profitMargin: number; // Porcentaje calculado: ((Venta - Costo) / Venta) * 100
@@ -1128,6 +1129,10 @@ export interface SaleOrderItem {
   selectedOptions?: SelectedOptionDetail[]; // Comandas v2.0: Opciones/Modificadores
   subtotal: number;              // quantity * (unitPrice + sum(options.priceModifier))
   lineComment?: string;          // ej: "Sin azúcar", "Bien cocido"
+  isVoided?: boolean;            // Artículo anulado (no eliminado, para control y auditoría)
+  voidReason?: string;           // Motivo de anulación del artículo
+  voidedAt?: string;             // Fecha/hora de anulación
+  voidedBy?: string;             // Usuario que anuló el artículo
 }
 
 export interface OrderBillingInfo {
@@ -1221,6 +1226,7 @@ export interface KitchenBatch {
   orderId: string;
   orderNumber: number;
   batchNumber: number;             // 1: Inicial, 2: Agregado 1, 3: Agregado 2...
+  centerId?: string;
   status: KitchenBatchStatus;
   saleTypeName: string;            // 'Salón' | 'Take Away' | 'Delivery'
   tableName?: string;              // 'Mesa 04', etc.

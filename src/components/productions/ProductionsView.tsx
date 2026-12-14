@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ProductionProduct } from '../../types';
 import { ProductionModal } from './ProductionModal';
+import { storageService } from '../../services/storageService';
 import { Button } from '../ui/Button';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import {
@@ -48,6 +49,20 @@ export const ProductionsView: React.FC = () => {
   const [productToEdit, setProductToEdit] = useState<ProductionProduct | null>(null);
   const [detailProduct, setDetailProduct] = useState<ProductionProduct | null>(null);
   const [productToDelete, setProductToDelete] = useState<ProductionProduct | null>(null);
+  const [brokenImageUrls, setBrokenImageUrls] = useState<Record<string, boolean>>({});
+  const [recoveredImageById, setRecoveredImageById] = useState<Record<string, string>>({});
+  const [recoveryTriedById, setRecoveryTriedById] = useState<Record<string, boolean>>({});
+
+  const handleProductionImageError = async (product: ProductionProduct, failedUrl: string) => {
+    setBrokenImageUrls((prev) => ({ ...prev, [failedUrl]: true }));
+    if (product.code && !recoveryTriedById[product.id]) {
+      setRecoveryTriedById((prev) => ({ ...prev, [product.id]: true }));
+      const files = await storageService.getProductionFiles(product.code);
+      if (files.imageUrl && files.imageUrl !== failedUrl) {
+        setRecoveredImageById((prev) => ({ ...prev, [product.id]: files.imageUrl! }));
+      }
+    }
+  };
 
   // Categorías y Almacenes únicos para los filtros
   const categories = useMemo(() => {
@@ -349,6 +364,8 @@ export const ProductionsView: React.FC = () => {
         /* VISTA EN CUADRÍCULA (CARDS) */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {paginatedProducts.map((product) => {
+            const resolvedImageUrl = recoveredImageById[product.id] || product.imageUrl;
+            const hasValidImage = Boolean(resolvedImageUrl && !brokenImageUrls[resolvedImageUrl]);
             return (
               <div
                 key={product.id}
@@ -359,18 +376,21 @@ export const ProductionsView: React.FC = () => {
                 <div>
                   {/* Foto de Portada / Encabezado Visual */}
                   <div className="relative h-40 bg-slate-100 overflow-hidden flex items-center justify-center border-b border-slate-100">
-                    {product.imageUrl ? (
+                    {hasValidImage && resolvedImageUrl ? (
                       <img
-                        src={product.imageUrl}
+                        src={resolvedImageUrl}
                         alt={product.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
-                        }}
+                        onError={() => handleProductionImageError(product, resolvedImageUrl)}
                       />
                     ) : (
-                      <div className="flex flex-col items-center justify-center text-slate-400 group-hover:text-amber-600 transition-colors">
-                        <ChefHat className="w-12 h-12" />
+                      <div className="flex flex-col items-center justify-center text-slate-400 group-hover:text-amber-600 transition-colors gap-1">
+                        <ChefHat className="w-11 h-11" />
+                        {product.imageUrl && brokenImageUrls[product.imageUrl] && (
+                          <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                            Sin foto en Storage
+                          </span>
+                        )}
                       </div>
                     )}
 
@@ -549,11 +569,12 @@ export const ProductionsView: React.FC = () => {
                       </td>
                       <td className="p-3">
                         <div className="flex items-center gap-2.5">
-                          {product.imageUrl ? (
+                          {(recoveredImageById[product.id] || product.imageUrl) && !brokenImageUrls[(recoveredImageById[product.id] || product.imageUrl)!] ? (
                             <img
-                              src={product.imageUrl}
+                              src={(recoveredImageById[product.id] || product.imageUrl)!}
                               alt=""
                               className="w-8 h-8 rounded-lg object-cover border border-slate-200"
+                              onError={() => handleProductionImageError(product, (recoveredImageById[product.id] || product.imageUrl)!)}
                             />
                           ) : (
                             <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600">
@@ -747,12 +768,19 @@ export const ProductionsView: React.FC = () => {
             {/* Contenido del Detalle */}
             <div className="p-5 overflow-y-auto space-y-5 text-xs flex-1">
               {/* Foto de la Preparación si existe */}
-              {detailProduct.imageUrl && (
+              {(recoveredImageById[detailProduct.id] || detailProduct.imageUrl) &&
+                !brokenImageUrls[(recoveredImageById[detailProduct.id] || detailProduct.imageUrl)!] && (
                 <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-video max-h-48 bg-slate-100 flex items-center justify-center shadow-xs">
                   <img
-                    src={detailProduct.imageUrl}
+                    src={(recoveredImageById[detailProduct.id] || detailProduct.imageUrl)!}
                     alt={detailProduct.name}
                     className="w-full h-full object-cover"
+                    onError={() =>
+                      handleProductionImageError(
+                        detailProduct,
+                        (recoveredImageById[detailProduct.id] || detailProduct.imageUrl)!
+                      )
+                    }
                   />
                 </div>
               )}

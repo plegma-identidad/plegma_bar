@@ -1,6 +1,74 @@
 import { supabase } from '../lib/supabase';
 import { applyCenterFilter, getWriteCenterId } from '../lib/centerScope';
-import { SaleOrder, SaleOrderItem } from '../types';
+import { SaleOrder, SaleOrderItem, SelectedOptionDetail } from '../types';
+
+const VOID_META_GROUP = '__VOID_META__';
+
+function decodeOrderItemOptions(
+  rawOptions: any,
+  rowIsVoided?: boolean,
+  rowVoidReason?: string,
+  rowVoidedAt?: string,
+  rowVoidedBy?: string
+): {
+  selectedOptions?: SelectedOptionDetail[];
+  isVoided: boolean;
+  voidReason?: string;
+  voidedAt?: string;
+  voidedBy?: string;
+} {
+  const arr: SelectedOptionDetail[] = Array.isArray(rawOptions) ? rawOptions : [];
+  let isVoided = Boolean(rowIsVoided);
+  let voidReason = rowVoidReason || undefined;
+  let voidedAt = rowVoidedAt || undefined;
+  let voidedBy = rowVoidedBy || undefined;
+
+  const cleanOptions: SelectedOptionDetail[] = [];
+  for (const opt of arr) {
+    if (opt && opt.groupName === VOID_META_GROUP) {
+      isVoided = true;
+      try {
+        const parsed = JSON.parse(opt.optionName || '{}');
+        if (parsed.voidReason) voidReason = parsed.voidReason;
+        if (parsed.voidedAt) voidedAt = parsed.voidedAt;
+        if (parsed.voidedBy) voidedBy = parsed.voidedBy;
+      } catch {
+        // fallback silencioso
+      }
+    } else if (opt) {
+      cleanOptions.push(opt);
+    }
+  }
+
+  return {
+    selectedOptions: cleanOptions.length > 0 ? cleanOptions : undefined,
+    isVoided,
+    voidReason,
+    voidedAt,
+    voidedBy,
+  };
+}
+
+function encodeOrderItemOptions(item: SaleOrderItem): SelectedOptionDetail[] | null {
+  const cleanOptions = (item.selectedOptions || []).filter(
+    (opt) => opt && opt.groupName !== VOID_META_GROUP
+  );
+  if (!item.isVoided) {
+    return cleanOptions.length > 0 ? cleanOptions : null;
+  }
+  const metaEntry: SelectedOptionDetail = {
+    groupId: '__VOID__',
+    groupName: VOID_META_GROUP,
+    optionId: '__VOID__',
+    optionName: JSON.stringify({
+      voidReason: item.voidReason || undefined,
+      voidedAt: item.voidedAt || undefined,
+      voidedBy: item.voidedBy || undefined,
+    }),
+    priceModifier: 0,
+  };
+  return [...cleanOptions, metaEntry];
+}
 
 export const saleOrdersService = {
   async getAll(): Promise<SaleOrder[]> {
@@ -31,6 +99,13 @@ export const saleOrdersService = {
 
       const itemsByOrderId = new Map<string, SaleOrderItem[]>();
       (itemsData || []).forEach((itemRow) => {
+        const decoded = decodeOrderItemOptions(
+          itemRow.selected_options,
+          itemRow.is_voided,
+          itemRow.void_reason,
+          itemRow.voided_at,
+          itemRow.voided_by
+        );
         const list = itemsByOrderId.get(itemRow.order_id) || [];
         list.push({
           id: itemRow.id,
@@ -41,9 +116,13 @@ export const saleOrdersService = {
           costPrice: itemRow.cost_price || undefined,
           quantity: itemRow.quantity,
           sideOption: itemRow.side_option || undefined,
-          selectedOptions: itemRow.selected_options || undefined,
-          subtotal: itemRow.subtotal,
+          selectedOptions: decoded.selectedOptions,
+          subtotal: decoded.isVoided ? 0 : itemRow.subtotal,
           lineComment: itemRow.line_comment || undefined,
+          isVoided: decoded.isVoided || undefined,
+          voidReason: decoded.voidReason,
+          voidedAt: decoded.voidedAt,
+          voidedBy: decoded.voidedBy,
         });
         itemsByOrderId.set(itemRow.order_id, list);
       });
@@ -199,8 +278,8 @@ export const saleOrdersService = {
             cost_price: item.costPrice || null,
             quantity: item.quantity,
             side_option: item.sideOption || null,
-            selected_options: item.selectedOptions || null,
-            subtotal: item.subtotal,
+            selected_options: encodeOrderItemOptions(item),
+            subtotal: item.isVoided ? 0 : item.subtotal,
             line_comment: item.lineComment || null,
           };
         });
@@ -225,19 +304,34 @@ export const saleOrdersService = {
           }
         }
 
-        const savedItems: SaleOrderItem[] = (savedItemsData || []).map((itemRow, idx) => ({
-          id: itemRow.id,
-          productId: order.items[idx]?.productId || itemRow.product_id || '',
-          productName: itemRow.product_name,
-          category: itemRow.category || 'General',
-          unitPrice: itemRow.unit_price,
-          costPrice: itemRow.cost_price || undefined,
-          quantity: itemRow.quantity,
-          sideOption: itemRow.side_option || undefined,
-          selectedOptions: itemRow.selected_options || undefined,
-          subtotal: itemRow.subtotal,
-          lineComment: itemRow.line_comment || undefined,
-        }));
+        const savedItems: SaleOrderItem[] = (savedItemsData || []).map((itemRow, idx) => {
+          const decoded = decodeOrderItemOptions(
+            itemRow.selected_options,
+            itemRow.is_voided,
+            itemRow.void_reason,
+            itemRow.voided_at,
+            itemRow.voided_by
+          );
+          const orig = order.items[idx];
+          const isVoided = decoded.isVoided || Boolean(orig?.isVoided);
+          return {
+            id: itemRow.id,
+            productId: orig?.productId || itemRow.product_id || '',
+            productName: itemRow.product_name,
+            category: itemRow.category || 'General',
+            unitPrice: itemRow.unit_price,
+            costPrice: itemRow.cost_price || undefined,
+            quantity: itemRow.quantity,
+            sideOption: itemRow.side_option || undefined,
+            selectedOptions: decoded.selectedOptions,
+            subtotal: isVoided ? 0 : itemRow.subtotal,
+            lineComment: itemRow.line_comment || undefined,
+            isVoided: isVoided || undefined,
+            voidReason: decoded.voidReason || orig?.voidReason,
+            voidedAt: decoded.voidedAt || orig?.voidedAt,
+            voidedBy: decoded.voidedBy || orig?.voidedBy,
+          };
+        });
 
         return {
           ...order,

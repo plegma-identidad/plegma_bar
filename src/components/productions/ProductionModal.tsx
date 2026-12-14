@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { storageService } from '../../services/storageService';
+import { productionsService } from '../../services/productionsService';
 import { ConfigManagerModal } from '../ui/ConfigManagerModal';
 import { SearchableSelect } from '../ui/SearchableSelect';
 
@@ -79,6 +80,7 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
 }) => {
   const {
     items,
+    productionProducts,
     addOrUpdateProductionProduct,
     productionCategories,
     productionSubcategories,
@@ -98,6 +100,9 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingRecipe, setUploadingRecipe] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [imageLoadError, setImageLoadError] = useState(false);
+  const [recipeImageError, setRecipeImageError] = useState(false);
+  const [recoveredAttempted, setRecoveredAttempted] = useState<{ img?: boolean; rec?: boolean }>({});
 
   // Estados del Formulario
   const [code, setCode] = useState('');
@@ -168,7 +173,7 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
       }
     } else {
       // Nueva producción
-      setCode(`PROD-${Math.floor(100 + Math.random() * 900)}`);
+      setCode(productionsService.generateNextCode(productionProducts || []));
       setName('');
       const defaultCat = productionCategories.find((c) => c.active)?.name || 'Producciones cárnicas';
       const defaultSub = productionSubcategories.find((s) => s.active)?.name || 'General';
@@ -190,7 +195,53 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
     setFormError('');
     setSelectedItemId('');
     setNewQuantity('1');
+    setImageLoadError(false);
+    setRecipeImageError(false);
+    setRecoveredAttempted({});
   }, [isOpen, productToEdit, productionCategories, productionSubcategories, productionUnits, productionWarehouses]);
+
+  const handleCoverImageError = async () => {
+    if (code.trim() && !recoveredAttempted.img) {
+      setRecoveredAttempted((prev) => ({ ...prev, img: true }));
+      const files = await storageService.getProductionFiles(code.trim());
+      if (files.imageUrl && files.imageUrl !== imageUrl) {
+        setImageUrl(files.imageUrl);
+        setImageLoadError(false);
+        if (productToEdit?.id) {
+          await supabase
+            .from('production_products')
+            .update({ image_url: files.imageUrl, updated_at: new Date().toISOString() })
+            .eq('id', productToEdit.id);
+        }
+        return;
+      }
+    }
+    setImageLoadError(true);
+  };
+
+  const handleRecipeImageError = async () => {
+    if (code.trim() && !recoveredAttempted.rec) {
+      setRecoveredAttempted((prev) => ({ ...prev, rec: true }));
+      const files = await storageService.getProductionFiles(code.trim());
+      if (files.recipeFileUrl && files.recipeFileUrl !== recipeFileUrl) {
+        setRecipeFileUrl(files.recipeFileUrl);
+        setRecipeFileName(files.recipeFileName || 'Ficha Técnica de Receta');
+        setRecipeImageError(false);
+        if (productToEdit?.id) {
+          await supabase
+            .from('production_products')
+            .update({
+              recipe_file_url: files.recipeFileUrl,
+              recipe_file_name: files.recipeFileName || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', productToEdit.id);
+        }
+        return;
+      }
+    }
+    setRecipeImageError(true);
+  };
 
   // Manejo de Subida de Foto a Storage
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -205,12 +256,16 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
     setUploadingImage(true);
     try {
       if (imageUrl && storageService.extractPathFromUrl(imageUrl)) {
-        await storageService.deleteProductMedia(imageUrl);
+        await storageService.deleteProductMedia(imageUrl, {
+          table: 'production_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductionMedia(code.trim(), 'foto', file);
       if (res) {
         setImageUrl(res.url);
+        setImageLoadError(false);
 
         if (productToEdit?.id) {
           await supabase
@@ -233,16 +288,20 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
 
   const handleRemoveImage = async () => {
     if (imageUrl && storageService.extractPathFromUrl(imageUrl)) {
-      await storageService.deleteProductMedia(imageUrl);
+      await storageService.deleteProductMedia(imageUrl, {
+        table: 'production_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setImageUrl('');
+    setImageLoadError(false);
     if (productToEdit?.id) {
       await supabase
         .from('production_products')
         .update({ image_url: null, updated_at: new Date().toISOString() })
         .eq('id', productToEdit.id);
     }
-    showToast('Foto quitada de Storage.', 'info');
+    showToast('Foto quitada de la preparación.', 'info');
   };
 
   // Manejo de Subida de Archivo de Receta a Storage
@@ -258,13 +317,17 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
     setUploadingRecipe(true);
     try {
       if (recipeFileUrl && storageService.extractPathFromUrl(recipeFileUrl)) {
-        await storageService.deleteProductMedia(recipeFileUrl);
+        await storageService.deleteProductMedia(recipeFileUrl, {
+          table: 'production_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductionMedia(code.trim(), 'receta', file);
       if (res) {
         setRecipeFileUrl(res.url);
         setRecipeFileName(res.name);
+        setRecipeImageError(false);
 
         if (productToEdit?.id) {
           await supabase
@@ -291,10 +354,14 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
 
   const handleRemoveRecipeFile = async () => {
     if (recipeFileUrl && storageService.extractPathFromUrl(recipeFileUrl)) {
-      await storageService.deleteProductMedia(recipeFileUrl);
+      await storageService.deleteProductMedia(recipeFileUrl, {
+        table: 'production_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setRecipeFileUrl('');
     setRecipeFileName('');
+    setRecipeImageError(false);
     if (productToEdit?.id) {
       await supabase
         .from('production_products')
@@ -321,7 +388,10 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
     setUploadingVideo(true);
     try {
       if (videoUrl && storageService.extractPathFromUrl(videoUrl)) {
-        await storageService.deleteProductMedia(videoUrl);
+        await storageService.deleteProductMedia(videoUrl, {
+          table: 'production_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductionMedia(code.trim(), 'video', file);
@@ -352,7 +422,10 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
 
   const handleRemoveVideo = async () => {
     if (videoUrl && storageService.extractPathFromUrl(videoUrl)) {
-      await storageService.deleteProductMedia(videoUrl);
+      await storageService.deleteProductMedia(videoUrl, {
+        table: 'production_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setVideoUrl('');
     if (productToEdit?.id) {
@@ -719,34 +792,74 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
               </label>
 
               {imageUrl ? (
-                <div className="relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-video sm:aspect-21/9 max-h-52 flex items-center justify-center">
-                  <img
-                    src={imageUrl}
-                    alt="Foto de la preparación"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-slate-900/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                    <label className="cursor-pointer px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Reemplazar Foto</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        className="hidden"
-                        onChange={handleImageUpload}
-                        disabled={uploadingImage}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleRemoveImage}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Quitar</span>
-                    </button>
+                imageLoadError ? (
+                  <div className="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/60 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-amber-900">
+                          La imagen de la preparación no está disponible en Storage
+                        </p>
+                        <p className="text-[11px] text-amber-800/90">
+                          Subí una foto nueva o quitá este enlace para limpiar el registro.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="cursor-pointer px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Subir nueva foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          className="hidden"
+                          onChange={handleImageUpload}
+                          disabled={uploadingImage}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="px-3 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-video sm:aspect-21/9 max-h-52 flex items-center justify-center">
+                    <img
+                      src={imageUrl}
+                      alt="Foto de la preparación"
+                      className="w-full h-full object-cover"
+                      onError={handleCoverImageError}
+                    />
+                    <div className="absolute inset-0 bg-slate-900/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                      <label className="cursor-pointer px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Reemplazar Foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          className="hidden"
+                          onChange={handleImageUpload}
+                          disabled={uploadingImage}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    </div>
+                  </div>
+                )
               ) : (
                 <label className={`border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer transition ${
                   uploadingImage
@@ -1071,48 +1184,68 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
               </label>
 
               {recipeFileUrl ? (
-                <div className="flex items-center justify-between p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs">
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-                      <FileText className="w-5 h-5" />
+                <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-800 truncate">
+                          {recipeFileName || getFileNameFromUrl(recipeFileUrl)}
+                        </p>
+                        {recipeImageError ? (
+                          <span className="text-[11px] text-amber-700 font-bold flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3 shrink-0" />
+                            Archivo no encontrado en Storage (reemplazalo o quitalo)
+                          </span>
+                        ) : (
+                          <a
+                            href={recipeFileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-indigo-600 hover:text-indigo-800 hover:underline font-semibold flex items-center gap-1"
+                          >
+                            <span>Abrir / Descargar Ficha</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-800 truncate">
-                        {recipeFileName || getFileNameFromUrl(recipeFileUrl)}
-                      </p>
-                      <a
-                        href={recipeFileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] text-indigo-600 hover:text-indigo-800 hover:underline font-semibold flex items-center gap-1"
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <label className="cursor-pointer px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Reemplazar</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp"
+                          className="hidden"
+                          onChange={handleRecipeFileUpload}
+                          disabled={uploadingRecipe}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRemoveRecipeFile}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                        title="Quitar archivo de receta"
                       >
-                        <span>Abrir / Descargar Ficha</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <label className="cursor-pointer px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Reemplazar</span>
-                      <input
-                        type="file"
-                        accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"
-                        className="hidden"
-                        onChange={handleRecipeFileUpload}
-                        disabled={uploadingRecipe}
+                  {storageService.isImageUrl(recipeFileUrl) && !recipeImageError && (
+                    <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center max-h-56">
+                      <img
+                        src={recipeFileUrl}
+                        alt="Vista previa de receta"
+                        className="max-h-56 w-auto object-contain"
+                        onError={handleRecipeImageError}
                       />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleRemoveRecipeFile}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                      title="Eliminar archivo de Storage"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <label className={`border-2 border-dashed rounded-2xl p-4 flex flex-col items-center justify-center cursor-pointer transition ${

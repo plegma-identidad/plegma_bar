@@ -25,9 +25,9 @@ import {
 import { Button } from './ui/Button';
 import { StandardDataTable } from './ui/DataTable';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { CashShift, CashLine, TurnoType, CashWithdrawalPayload } from '../types';
 import { NewShiftModal } from './cash/NewShiftModal';
-import { AddLineModal } from './cash/AddLineModal';
 import { WithdrawalModal } from './cash/WithdrawalModal';
 import { CloseLineModal } from './cash/CloseLineModal';
 import { LineMovementsModal } from './cash/LineMovementsModal';
@@ -97,7 +97,6 @@ export function CashControlView() {
     cashMovements,
     masterCashBoxes,
     openCashShift,
-    addCashLine,
     recordCashMovement,
     withdrawCashToMaster,
     transferCashBetweenLines,
@@ -109,6 +108,32 @@ export function CashControlView() {
     showToast,
   } = useApp();
 
+  const { appUser, activeProfile, activeRoleName } = useAuth();
+
+  // Resolución de perfiles para permisos de Control de Cajas de Turno
+  const normalizedRoleText = [
+    activeRoleName || '',
+    activeProfile?.roleName || '',
+    activeProfile?.name || '',
+    appUser?.profileName || '',
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const isSuperUser = Boolean(
+    appUser?.isSuperAdmin ||
+      normalizedRoleText.includes('superusuario') ||
+      normalizedRoleText.includes('super admin') ||
+      normalizedRoleText.includes('superadmin')
+  );
+
+  const isAdminOrSuperUser = Boolean(
+    isSuperUser ||
+      appUser?.role === 'admin' ||
+      normalizedRoleText.includes('administrador') ||
+      normalizedRoleText.includes('admin')
+  );
+
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(() => {
     const active = cashShifts.find((s) => s.status === 'Abierta');
     return active ? active.id : cashShifts[0]?.id || null;
@@ -116,7 +141,6 @@ export function CashControlView() {
 
   // Modals state
   const [isNewShiftOpen, setIsNewShiftOpen] = useState(false);
-  const [isAddLineOpen, setIsAddLineOpen] = useState(false);
   const [isBlindMovementOpen, setIsBlindMovementOpen] = useState(false);
   const [isBlindCloseOpen, setIsBlindCloseOpen] = useState(false);
   const [withdrawalLine, setWithdrawalLine] = useState<CashLine | null>(null);
@@ -137,7 +161,8 @@ export function CashControlView() {
     return cashLines.filter((l) => l.shiftId === activeShift.id);
   }, [cashLines, activeShift]);
 
-  const isBlindOpenShift = activeShift?.status === 'Abierta';
+  // Cierre en ciego activo solo para perfiles operativos (cajera/o); Administrador y Superusuario ven saldos y movimientos en todo momento
+  const isBlindOpenShift = activeShift?.status === 'Abierta' && !isAdminOrSuperUser;
 
   // Consolidations for cards (only shown after shift is closed)
   const totalInitial = activeLines.reduce((acc, l) => acc + l.initialAmount, 0);
@@ -159,17 +184,6 @@ export function CashControlView() {
       setSelectedShiftId(res.shift.id);
       showToast(res.message, 'success');
       setIsNewShiftOpen(false);
-    } else {
-      showToast(res.message, 'error');
-    }
-  };
-
-  const handleAddLineConfirm = async (boxType: string, initialAmount: number) => {
-    if (!activeShift) return;
-    const res = await addCashLine(activeShift.id, boxType, initialAmount);
-    if (res.success) {
-      showToast(res.message, 'success');
-      setIsAddLineOpen(false);
     } else {
       showToast(res.message, 'error');
     }
@@ -429,7 +443,7 @@ export function CashControlView() {
       header: 'Auditoría',
       align: 'center' as const,
       render: (s: CashShift) =>
-        s.status === 'Abierta' ? (
+        s.status === 'Abierta' && !isAdminOrSuperUser ? (
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-bold border border-slate-200">
             <EyeOff className="w-3 h-3" />
             Oculto hasta cierre
@@ -479,14 +493,16 @@ export function CashControlView() {
             Nueva Apertura de Turno
           </Button>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto">
-            <Button
-              variant="outline"
-              leftIcon={<Settings className="w-4 h-4 text-indigo-600" />}
-              onClick={() => setIsConfigModalOpen(true)}
-              className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 whitespace-nowrap shrink-0"
-            >
-              Configurar Cajas
-            </Button>
+            {isSuperUser && (
+              <Button
+                variant="outline"
+                leftIcon={<Settings className="w-4 h-4 text-indigo-600" />}
+                onClick={() => setIsConfigModalOpen(true)}
+                className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 whitespace-nowrap shrink-0"
+              >
+                Configurar Cajas
+              </Button>
+            )}
             <Button
               variant="outline"
               leftIcon={<HelpCircle className="w-4 h-4" />}
@@ -525,7 +541,7 @@ export function CashControlView() {
         {/* Global Shift Actions — Carrusel horizontal ordenado en móvil */}
         {activeShift && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full md:w-auto pb-0.5 md:pb-0">
-            {/* Botón Movimientos de Caja (siempre visible en turno abierto sin revelar saldos) */}
+            {/* Botón Movimientos de Caja (siempre visible en turno abierto) */}
             {activeShift.status === 'Abierta' && (
               <Button
                 size="sm"
@@ -535,19 +551,6 @@ export function CashControlView() {
                 className="whitespace-nowrap shrink-0"
               >
                 Movimientos de Caja
-              </Button>
-            )}
-
-            {/* Action 2: Add Line */}
-            {activeShift.status === 'Abierta' && (
-              <Button
-                size="sm"
-                variant="outline"
-                leftIcon={<Plus className="w-3.5 h-3.5" />}
-                onClick={() => setIsAddLineOpen(true)}
-                className="whitespace-nowrap shrink-0"
-              >
-                Agregar Caja
               </Button>
             )}
 
@@ -577,8 +580,8 @@ export function CashControlView() {
               </Button>
             )}
 
-            {/* Action 9: Print Summary (solo una vez cerrado/conciliado para respetar cierre en ciego) */}
-            {activeShift.status !== 'Abierta' && (
+            {/* Action 9: Print Summary (cajera solo tras cierre; Admin/Superusuario en todo momento) */}
+            {(activeShift.status !== 'Abierta' || isAdminOrSuperUser) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -638,7 +641,7 @@ export function CashControlView() {
             </p>
             {activeLines.length === 0 ? (
               <p className="text-xs text-slate-400 italic">
-                No hay cajas cargadas en este turno. Utilice "Agregar Caja" para añadir una.
+                No hay cajas cargadas en este turno.
               </p>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -722,50 +725,54 @@ export function CashControlView() {
         )
       )}
 
-      {/* Master Cash Boxes Cards Banner */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-indigo-600" />
-            <h3 className="font-bold text-slate-900 text-sm">Cajas Maestras ("Siempre Abiertas")</h3>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
-              Destino permanente de retiros operacionales
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={<Settings className="w-3.5 h-3.5" />}
-              onClick={() => setIsConfigModalOpen(true)}
-            >
-              Gestionar
-            </Button>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {masterCashBoxes
-            .filter((mb) => mb.active !== false)
-            .map((mb) => (
-            <div
-              key={mb.id}
-              className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between"
-            >
-              <div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mb-1">
-                  {mb.status}
-                </span>
-                <p className="font-extrabold text-slate-800 text-xs">{mb.name}</p>
-                <p className="text-[10px] text-slate-400">{mb.boxType}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[10px] text-slate-400 uppercase font-bold">Saldo Actual</p>
-                <p className="text-sm font-black text-emerald-700">{fmt(mb.currentBalance)}</p>
-              </div>
+      {/* Master Cash Boxes Cards Banner (Oculto para perfil Cajera/o; visible para Administrador y Superusuario) */}
+      {isAdminOrSuperUser && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-indigo-600" />
+              <h3 className="font-bold text-slate-900 text-sm">Cajas Maestras ("Siempre Abiertas")</h3>
             </div>
-          ))}
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
+                Destino permanente de retiros operacionales
+              </span>
+              {isSuperUser && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Settings className="w-3.5 h-3.5" />}
+                  onClick={() => setIsConfigModalOpen(true)}
+                >
+                  Gestionar
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {masterCashBoxes
+              .filter((mb) => mb.active !== false)
+              .map((mb) => (
+              <div
+                key={mb.id}
+                className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between"
+              >
+                <div>
+                  <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-extrabold mb-1">
+                    {mb.status}
+                  </span>
+                  <p className="font-extrabold text-slate-800 text-xs">{mb.name}</p>
+                  <p className="text-[10px] text-slate-400">{mb.boxType}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] text-slate-400 uppercase font-bold">Saldo Actual</p>
+                  <p className="text-sm font-black text-emerald-700">{fmt(mb.currentBalance)}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Observación 7: MAESTRO CON HISTORIAL DE CAJAS DE TURNO */}
       <StandardDataTable
@@ -785,13 +792,6 @@ export function CashControlView() {
         <NewShiftModal
           onClose={() => setIsNewShiftOpen(false)}
           onConfirm={handleOpenShiftConfirm}
-        />
-      )}
-
-      {isAddLineOpen && activeShift && (
-        <AddLineModal
-          onClose={() => setIsAddLineOpen(false)}
-          onConfirm={handleAddLineConfirm}
         />
       )}
 
@@ -846,6 +846,7 @@ export function CashControlView() {
           shift={activeShift}
           lines={activeLines}
           masterBoxes={masterCashBoxes}
+          showMasterBoxes={isAdminOrSuperUser}
           onClose={() => setIsPrintSummaryOpen(false)}
         />
       )}
@@ -866,7 +867,7 @@ export function CashControlView() {
         />
       )}
 
-      {isConfigModalOpen && (
+      {isSuperUser && isConfigModalOpen && (
         <CashBoxesConfigModal
           onClose={() => setIsConfigModalOpen(false)}
         />

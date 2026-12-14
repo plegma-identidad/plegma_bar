@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { X, Printer, Clock, FileText, CheckCircle2, Edit } from 'lucide-react';
+import { X, Printer, Clock, FileText, CheckCircle2, Edit, Receipt } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { SaleOrder } from '../../types';
 
@@ -9,6 +9,7 @@ interface ComandaModalProps {
   onClose: () => void;
   onConfirmSendComanda?: () => void;
   onEditOrder?: (order: SaleOrder) => void;
+  onPrintTicket?: (order: SaleOrder) => void;
 }
 
 const fmt = (n: number) =>
@@ -19,6 +20,7 @@ export const ComandaModal: React.FC<ComandaModalProps> = ({
   onClose,
   onConfirmSendComanda,
   onEditOrder,
+  onPrintTicket,
 }) => {
   const canEdit = Boolean(onEditOrder) && order.status !== 'Facturado' && order.status !== 'Cancelado';
   const handlePrint = async () => {
@@ -93,14 +95,34 @@ export const ComandaModal: React.FC<ComandaModalProps> = ({
               </h4>
               <div className="space-y-2 print:space-y-0">
                 {kitchenItems.map((item) => (
-                  <div key={item.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs flex justify-between items-start print:p-1 print:bg-transparent print:border-0 print:border-b print:border-dashed print:border-slate-300 print:rounded-none">
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-xl border text-xs flex justify-between items-start print:p-1 print:bg-transparent print:border-0 print:border-b print:border-dashed print:border-slate-300 print:rounded-none ${
+                      item.isVoided
+                        ? 'bg-rose-50 border-rose-200 opacity-80'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
                     <div className="w-full">
-                      <p className="font-black text-slate-900 text-sm print:text-base print:flex print:items-start">
-                        <span className="inline-block w-6 h-6 bg-slate-900 text-white rounded-lg text-center leading-6 font-mono text-xs mr-2 print:w-auto print:h-auto print:bg-transparent print:text-black print:text-lg print:border-none print:mr-3">
+                      <p
+                        className={`font-black text-sm print:text-base print:flex print:items-start ${
+                          item.isVoided ? 'text-rose-700 line-through' : 'text-slate-900'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block w-6 h-6 text-white rounded-lg text-center leading-6 font-mono text-xs mr-2 print:w-auto print:h-auto print:bg-transparent print:text-black print:text-lg print:border-none print:mr-3 ${
+                            item.isVoided ? 'bg-rose-600' : 'bg-slate-900'
+                          }`}
+                        >
                           {item.quantity}x
                         </span>
                         <span className="print:mt-0.5">{item.productName}</span>
                       </p>
+                      {item.isVoided && (
+                        <p className="text-[11px] text-rose-700 font-black ml-8 mt-0.5 uppercase print:text-black">
+                          🚫 ANULADO — NO PREPARAR{item.voidReason ? ` (${item.voidReason})` : ''}
+                        </p>
+                      )}
                       {item.sideOption && (
                         <p className="text-xs text-indigo-700 font-bold ml-8 mt-0.5 print:text-black print:ml-8 print:text-sm">
                           + Acomp: {item.sideOption}
@@ -133,14 +155,34 @@ export const ComandaModal: React.FC<ComandaModalProps> = ({
               </h4>
               <div className="space-y-2 print:space-y-0">
                 {barItems.map((item) => (
-                  <div key={item.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs flex justify-between items-start print:p-1 print:bg-transparent print:border-0 print:border-b print:border-dashed print:border-slate-300 print:rounded-none">
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-xl border text-xs flex justify-between items-start print:p-1 print:bg-transparent print:border-0 print:border-b print:border-dashed print:border-slate-300 print:rounded-none ${
+                      item.isVoided
+                        ? 'bg-rose-50 border-rose-200 opacity-80'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
                     <div className="w-full">
-                      <p className="font-black text-slate-900 text-sm print:text-base print:flex print:items-start">
-                        <span className="inline-block w-6 h-6 bg-emerald-700 text-white rounded-lg text-center leading-6 font-mono text-xs mr-2 print:w-auto print:h-auto print:bg-transparent print:text-black print:text-lg print:border-none print:mr-3">
+                      <p
+                        className={`font-black text-sm print:text-base print:flex print:items-start ${
+                          item.isVoided ? 'text-rose-700 line-through' : 'text-slate-900'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block w-6 h-6 text-white rounded-lg text-center leading-6 font-mono text-xs mr-2 print:w-auto print:h-auto print:bg-transparent print:text-black print:text-lg print:border-none print:mr-3 ${
+                            item.isVoided ? 'bg-rose-600' : 'bg-emerald-700'
+                          }`}
+                        >
                           {item.quantity}x
                         </span>
                         <span className="print:mt-0.5">{item.productName}</span>
                       </p>
+                      {item.isVoided && (
+                        <p className="text-[11px] text-rose-700 font-black ml-8 mt-0.5 uppercase print:text-black">
+                          🚫 ANULADO — NO PREPARAR{item.voidReason ? ` (${item.voidReason})` : ''}
+                        </p>
+                      )}
                       {item.selectedOptions && item.selectedOptions.length > 0 && (
                         <div className="ml-8 mt-0.5 text-xs text-emerald-700 font-bold print:text-black print:ml-8 print:text-sm">
                           {item.selectedOptions.map((opt, idx) => (
@@ -193,6 +235,17 @@ export const ComandaModal: React.FC<ComandaModalProps> = ({
                 className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black"
               >
                 Editar / Agregar productos
+              </Button>
+            )}
+            {onPrintTicket && order.items.some((i) => !i.isVoided) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<Receipt className="w-4 h-4" />}
+                onClick={() => onPrintTicket(order)}
+              >
+                Imprimir Ticket
               </Button>
             )}
             <Button type="button" variant="primary" size="sm" leftIcon={<Printer className="w-4 h-4" />} onClick={handlePrint}>

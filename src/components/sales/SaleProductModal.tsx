@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { SaleProduct, SaleProductType, RecipeComponent, RecipeComponentType, Item, ProductionProduct } from '../../types';
 import { itemsService } from '../../services/itemsService';
+import { saleProductsService } from '../../services/saleProductsService';
 import { Button } from '../ui/Button';
 import { FormField, TextInput, SelectInput } from '../ui/Form';
 import {
@@ -116,11 +117,13 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     saleSubcategories,
     setSaleCategories,
     setSaleSubcategories,
+    kitchens,
+    setKitchens,
     showToast,
   } = useApp();
 
-  // Modal de configuración de Categorías / Subcategorías
-  const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | null>(null);
+  // Modal de configuración de Categorías / Subcategorías / Cocinas
+  const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | 'kitchen' | null>(null);
 
   // Estados para Modal de Creación Rápida de Insumo / Producción desde Receta (Requerimiento 1)
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
@@ -136,6 +139,9 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingRecipe, setUploadingRecipe] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [imageLoadError, setImageLoadError] = useState(false);
+  const [recipeImageError, setRecipeImageError] = useState(false);
+  const [recoveredAttempted, setRecoveredAttempted] = useState<{ img?: boolean; rec?: boolean }>({});
 
   // Estados del Formulario
   const [productType, setProductType] = useState<SaleProductType>('FABRICACION');
@@ -143,6 +149,7 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
+  const [kitchenName, setKitchenName] = useState('');
   const [sellingPrice, setSellingPrice] = useState<string>('0');
   const [imageUrl, setImageUrl] = useState('');
   const [recipeFileUrl, setRecipeFileUrl] = useState('');
@@ -171,6 +178,27 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
 
   const [formError, setFormError] = useState<string>('');
 
+  // Helper para resolver el código acorde al tipo de producto (PRD- para Fabricación, REV- para Reventa)
+  const resolveCodeForProductType = (
+    targetType: 'FABRICACION' | 'REVENTA',
+    currentCode: string
+  ): string => {
+    const trimmedCurrent = (currentCode || '').trim();
+    const upperCurrent = trimmedCurrent.toUpperCase();
+    const origCode = (productToEdit?.code || '').trim();
+    const upperOrig = origCode.toUpperCase();
+
+    if (targetType === 'FABRICACION') {
+      if (upperCurrent.startsWith('PRD-')) return trimmedCurrent;
+      if (productToEdit && upperOrig.startsWith('PRD-')) return origCode;
+      return saleProductsService.generateNextCode('FABRICACION', saleProducts || [], productToEdit?.id);
+    } else {
+      if (upperCurrent.startsWith('REV-')) return trimmedCurrent;
+      if (productToEdit && upperOrig.startsWith('REV-')) return origCode;
+      return saleProductsService.generateNextCode('REVENTA', saleProducts || [], productToEdit?.id);
+    }
+  };
+
   // Inicializar o resetear cuando se abre el modal
   useEffect(() => {
     if (!isOpen) return;
@@ -178,11 +206,27 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     if (productToEdit) {
       // Normalizar productType a 'FABRICACION' o 'REVENTA' para que coincida exactamente con las pestañas del modal
       const isFab = String(productToEdit.productType || '').toLowerCase().includes('fab');
-      setProductType(isFab ? 'FABRICACION' : 'REVENTA');
-      setCode(productToEdit.code || '');
+      const normalizedModalType: 'FABRICACION' | 'REVENTA' = isFab ? 'FABRICACION' : 'REVENTA';
+      setProductType(normalizedModalType);
+
+      const rawCode = (productToEdit.code || '').trim();
+      const upperCode = rawCode.toUpperCase();
+      const hasMismatchedPrefix =
+        (!isFab && upperCode.startsWith('PRD-')) ||
+        (isFab && (upperCode.startsWith('REV-') || upperCode.startsWith('RVD-')));
+
+      setCode(
+        hasMismatchedPrefix
+          ? saleProductsService.generateNextCode(normalizedModalType, saleProducts || [], productToEdit.id)
+          : rawCode
+      );
       setName(productToEdit.name || '');
       setCategory(productToEdit.category || '');
       setSubcategory(productToEdit.subcategory || '');
+      setKitchenName(
+        productToEdit.kitchenName ||
+          (isFab ? kitchens.find((k) => k.active)?.name || '' : '')
+      );
       setSellingPrice((productToEdit.sellingPrice ?? 0).toString());
       setImageUrl(productToEdit.imageUrl || '');
       setRecipeFileUrl(productToEdit.recipeFileUrl || '');
@@ -216,19 +260,14 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     } else {
       // Nuevo producto
       setProductType('FABRICACION');
-      const existingCodes = new Set((saleProducts || []).map((p) => (p.code || '').trim().toUpperCase()));
-      let seq = 1;
-      let candidate = `PRD-${String(seq).padStart(3, '0')}`;
-      while (existingCodes.has(candidate)) {
-        seq++;
-        candidate = `PRD-${String(seq).padStart(3, '0')}`;
-      }
-      setCode(candidate);
+      setCode(saleProductsService.generateNextCode('FABRICACION', saleProducts || []));
       setName('');
       const defaultCat = saleCategories.find((c) => c.active)?.name || 'Hamburguesas';
       const defaultSub = saleSubcategories.find((s) => s.active)?.name || 'General';
+      const defaultKitchen = kitchens.find((k) => k.active)?.name || 'Cocina Principal';
       setCategory(defaultCat);
       setSubcategory(defaultSub);
+      setKitchenName(defaultKitchen);
       setSellingPrice('0');
       setImageUrl('');
       setRecipeFileUrl('');
@@ -242,7 +281,53 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     setFormError('');
     setNewComponentId('');
     setNewQuantity('1');
+    setImageLoadError(false);
+    setRecipeImageError(false);
+    setRecoveredAttempted({});
   }, [isOpen, productToEdit, saleCategories, saleSubcategories]);
+
+  const handleCoverImageError = async () => {
+    if (code.trim() && !recoveredAttempted.img) {
+      setRecoveredAttempted((prev) => ({ ...prev, img: true }));
+      const files = await storageService.getProductFiles(code.trim());
+      if (files.imageUrl && files.imageUrl !== imageUrl) {
+        setImageUrl(files.imageUrl);
+        setImageLoadError(false);
+        if (productToEdit?.id) {
+          await supabase
+            .from('sale_products')
+            .update({ image_url: files.imageUrl, updated_at: new Date().toISOString() })
+            .eq('id', productToEdit.id);
+        }
+        return;
+      }
+    }
+    setImageLoadError(true);
+  };
+
+  const handleRecipeImageError = async () => {
+    if (code.trim() && !recoveredAttempted.rec) {
+      setRecoveredAttempted((prev) => ({ ...prev, rec: true }));
+      const files = await storageService.getProductFiles(code.trim());
+      if (files.recipeFileUrl && files.recipeFileUrl !== recipeFileUrl) {
+        setRecipeFileUrl(files.recipeFileUrl);
+        setRecipeFileName(files.recipeFileName || 'Ficha Técnica de Receta');
+        setRecipeImageError(false);
+        if (productToEdit?.id) {
+          await supabase
+            .from('sale_products')
+            .update({
+              recipe_file_url: files.recipeFileUrl,
+              recipe_file_name: files.recipeFileName || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', productToEdit.id);
+        }
+        return;
+      }
+    }
+    setRecipeImageError(true);
+  };
 
   // Manejo de Subida de Foto a Storage
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -257,12 +342,16 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     setUploadingImage(true);
     try {
       if (imageUrl && storageService.extractPathFromUrl(imageUrl)) {
-        await storageService.deleteProductMedia(imageUrl);
+        await storageService.deleteProductMedia(imageUrl, {
+          table: 'sale_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductMedia(code.trim(), 'foto', file);
       if (res) {
         setImageUrl(res.url);
+        setImageLoadError(false);
         
         // Si estamos editando un producto existente, respaldar de inmediato en Supabase
         if (productToEdit?.id) {
@@ -286,16 +375,20 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
 
   const handleRemoveImage = async () => {
     if (imageUrl && storageService.extractPathFromUrl(imageUrl)) {
-      await storageService.deleteProductMedia(imageUrl);
+      await storageService.deleteProductMedia(imageUrl, {
+        table: 'sale_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setImageUrl('');
+    setImageLoadError(false);
     if (productToEdit?.id) {
       await supabase
         .from('sale_products')
         .update({ image_url: null, updated_at: new Date().toISOString() })
         .eq('id', productToEdit.id);
     }
-    showToast('Foto quitada de Storage.', 'info');
+    showToast('Foto quitada del producto.', 'info');
   };
 
   // Manejo de Subida de Archivo de Receta a Storage
@@ -311,13 +404,17 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     setUploadingRecipe(true);
     try {
       if (recipeFileUrl && storageService.extractPathFromUrl(recipeFileUrl)) {
-        await storageService.deleteProductMedia(recipeFileUrl);
+        await storageService.deleteProductMedia(recipeFileUrl, {
+          table: 'sale_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductMedia(code.trim(), 'receta', file);
       if (res) {
         setRecipeFileUrl(res.url);
         setRecipeFileName(res.name);
+        setRecipeImageError(false);
 
         // Si estamos editando un producto existente, respaldar de inmediato en Supabase
         if (productToEdit?.id) {
@@ -345,10 +442,14 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
 
   const handleRemoveRecipeFile = async () => {
     if (recipeFileUrl && storageService.extractPathFromUrl(recipeFileUrl)) {
-      await storageService.deleteProductMedia(recipeFileUrl);
+      await storageService.deleteProductMedia(recipeFileUrl, {
+        table: 'sale_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setRecipeFileUrl('');
     setRecipeFileName('');
+    setRecipeImageError(false);
     if (productToEdit?.id) {
       await supabase
         .from('sale_products')
@@ -375,7 +476,10 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     setUploadingVideo(true);
     try {
       if (videoUrl && storageService.extractPathFromUrl(videoUrl)) {
-        await storageService.deleteProductMedia(videoUrl);
+        await storageService.deleteProductMedia(videoUrl, {
+          table: 'sale_products',
+          excludeId: productToEdit?.id,
+        });
       }
 
       const res = await storageService.uploadProductMedia(code.trim(), 'video', file);
@@ -407,7 +511,10 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
 
   const handleRemoveVideo = async () => {
     if (videoUrl && storageService.extractPathFromUrl(videoUrl)) {
-      await storageService.deleteProductMedia(videoUrl);
+      await storageService.deleteProductMedia(videoUrl, {
+        table: 'sale_products',
+        excludeId: productToEdit?.id,
+      });
     }
     setVideoUrl('');
     if (productToEdit?.id) {
@@ -731,14 +838,22 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     }
 
     const isFab = String(productType || '').toUpperCase().includes('FAB');
+    const trimmedCode = code.trim();
+    const upperCode = trimmedCode.toUpperCase();
+    const finalCode =
+      (!isFab && upperCode.startsWith('PRD-')) ||
+      (isFab && (upperCode.startsWith('REV-') || upperCode.startsWith('RVD-')))
+        ? resolveCodeForProductType(isFab ? 'FABRICACION' : 'REVENTA', trimmedCode)
+        : trimmedCode;
 
     const payload: Partial<SaleProduct> = {
       id: productToEdit ? productToEdit.id : undefined,
-      code: code.trim(),
+      code: finalCode,
       name: name.trim(),
       productType: isFab ? 'Fabricación' : 'Reventa',
       category,
       subcategory: subcategory || undefined,
+      kitchenName: isFab ? kitchenName.trim() || undefined : undefined,
       sellingPrice: priceNum,
       costPrice: calculatedCost,
       profitMargin,
@@ -814,13 +929,7 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
                 type="button"
                 onClick={() => {
                   setProductType('FABRICACION');
-                  if (!productToEdit && code.startsWith('REV-')) {
-                    const existingCodes = new Set((saleProducts || []).map((p) => (p.code || '').trim().toUpperCase()));
-                    let seq = 1;
-                    let candidate = `PRD-${String(seq).padStart(3, '0')}`;
-                    while (existingCodes.has(candidate)) { seq++; candidate = `PRD-${String(seq).padStart(3, '0')}`; }
-                    setCode(candidate);
-                  }
+                  setCode((prev) => resolveCodeForProductType('FABRICACION', prev));
                 }}
                 className={`p-4 rounded-2xl border-2 text-left transition flex items-start gap-3.5 ${productType === 'FABRICACION'
                     ? 'bg-indigo-50/70 border-indigo-600 shadow-sm'
@@ -854,13 +963,7 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
                 type="button"
                 onClick={() => {
                   setProductType('REVENTA');
-                  if (!productToEdit && (code.startsWith('PRD-') || !code.trim())) {
-                    const existingCodes = new Set((saleProducts || []).map((p) => (p.code || '').trim().toUpperCase()));
-                    let seq = 1;
-                    let candidate = `REV-${String(seq).padStart(3, '0')}`;
-                    while (existingCodes.has(candidate)) { seq++; candidate = `REV-${String(seq).padStart(3, '0')}`; }
-                    setCode(candidate);
-                  }
+                  setCode((prev) => resolveCodeForProductType('REVENTA', prev));
                 }}
                 className={`p-4 rounded-2xl border-2 text-left transition flex items-start gap-3.5 ${productType === 'REVENTA'
                     ? 'bg-emerald-50/70 border-emerald-600 shadow-sm'
@@ -900,7 +1003,19 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <FormField label="Código de Carta" required hint="Ej: PRD-101">
+              <FormField
+                label="Código de Carta"
+                required
+                hint={
+                  productToEdit &&
+                  productToEdit.code &&
+                  code.trim().toUpperCase() !== productToEdit.code.trim().toUpperCase()
+                    ? `Actualizado automáticamente de ${productToEdit.code} → ${code} (${productType === 'FABRICACION' ? 'Fabricación' : 'Reventa'})`
+                    : productType === 'FABRICACION'
+                    ? 'Ej: PRD-101 (Fabricación)'
+                    : 'Ej: REV-001 (Reventa)'
+                }
+              >
                 <TextInput
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
@@ -967,6 +1082,40 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
               </div>
             </div>
 
+            {/* Cocina de Producción (solo para productos de Fabricación -> filtrado en Monitor KDS) */}
+            {productType === 'FABRICACION' && (
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
+                    <ChefHat className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Cocina de Producción (Monitor KDS)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setConfigModalType('kitchen')}
+                    className="text-[11px] text-amber-800 hover:text-amber-950 font-extrabold flex items-center gap-1 transition cursor-pointer"
+                    title="Administrar Maestro de Cocinas"
+                  >
+                    <Settings className="w-3 h-3" />
+                    <span>Gestionar Cocinas</span>
+                  </button>
+                </div>
+                <SelectInput
+                  value={kitchenName}
+                  onChange={(e) => setKitchenName(e.target.value)}
+                  options={[
+                    { value: '', label: 'Seleccionar cocina de producción...' },
+                    ...kitchens
+                      .filter((k) => k.active !== false)
+                      .map((k) => ({ value: k.name, label: k.name })),
+                  ]}
+                />
+                <p className="text-[11px] text-amber-800/90 font-medium">
+                  Define en qué monitor de cocina aparecerán los pedidos que incluyan este producto.
+                </p>
+              </div>
+            )}
+
             {/* Subida de Imagen a Storage */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
@@ -975,34 +1124,74 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
               </label>
 
               {imageUrl ? (
-                <div className="relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-video sm:aspect-21/9 max-h-52 flex items-center justify-center">
-                  <img
-                    src={imageUrl}
-                    alt="Portada del producto"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-slate-900/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                    <label className="cursor-pointer px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Reemplazar Foto</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        className="hidden"
-                        onChange={handleImageUpload}
-                        disabled={uploadingImage}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleRemoveImage}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Quitar</span>
-                    </button>
+                imageLoadError ? (
+                  <div className="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/60 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-amber-900">
+                          La imagen de portada no está disponible en Storage
+                        </p>
+                        <p className="text-[11px] text-amber-800/90">
+                          El archivo anterior fue eliminado o movido. Subí una foto nueva o quitá este enlace.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="cursor-pointer px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Subir nueva foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          className="hidden"
+                          onChange={handleImageUpload}
+                          disabled={uploadingImage}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="px-3 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-video sm:aspect-21/9 max-h-52 flex items-center justify-center">
+                    <img
+                      src={imageUrl}
+                      alt="Portada del producto"
+                      className="w-full h-full object-cover"
+                      onError={handleCoverImageError}
+                    />
+                    <div className="absolute inset-0 bg-slate-900/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                      <label className="cursor-pointer px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Reemplazar Foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          className="hidden"
+                          onChange={handleImageUpload}
+                          disabled={uploadingImage}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    </div>
+                  </div>
+                )
               ) : (
                 <label className={`border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer transition ${
                   uploadingImage
@@ -1442,46 +1631,66 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
                 </label>
 
                 {recipeFileUrl ? (
-                  <div className="bg-white p-3 rounded-2xl border border-indigo-200 flex items-center justify-between shadow-xs">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
-                        <FileText className="w-5 h-5" />
+                  <div className="bg-white p-3 rounded-2xl border border-indigo-200 space-y-3 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
+                          <FileText className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-800 truncate">
+                            {recipeFileName || 'Ficha Técnica de Receta'}
+                          </p>
+                          {recipeImageError ? (
+                            <span className="text-[11px] text-amber-700 font-bold flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              Archivo no encontrado en Storage (reemplazalo o quitalo)
+                            </span>
+                          ) : (
+                            <a
+                              href={recipeFileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] text-indigo-600 hover:underline flex items-center gap-1 font-medium"
+                            >
+                              <span>Ver archivo en Supabase Storage</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-800 truncate">
-                          {recipeFileName || 'Ficha Técnica de Receta'}
-                        </p>
-                        <a
-                          href={recipeFileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[11px] text-indigo-600 hover:underline flex items-center gap-1 font-medium"
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        <label className="cursor-pointer p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition" title="Reemplazar archivo">
+                          <Upload className="w-4 h-4" />
+                          <input
+                            type="file"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp"
+                            className="hidden"
+                            onChange={handleRecipeFileUpload}
+                            disabled={uploadingRecipe}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleRemoveRecipeFile}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                          title="Quitar archivo de receta"
                         >
-                          <span>Ver archivo en Supabase Storage</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                      <label className="cursor-pointer p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition" title="Reemplazar archivo">
-                        <Upload className="w-4 h-4" />
-                        <input
-                          type="file"
-                          accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"
-                          className="hidden"
-                          onChange={handleRecipeFileUpload}
-                          disabled={uploadingRecipe}
+
+                    {storageService.isImageUrl(recipeFileUrl) && !recipeImageError && (
+                      <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center max-h-56">
+                        <img
+                          src={recipeFileUrl}
+                          alt="Vista previa de receta"
+                          className="max-h-56 w-auto object-contain"
+                          onError={handleRecipeImageError}
                         />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleRemoveRecipeFile}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                        title="Eliminar archivo de Storage"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <label className={`border-2 border-dashed rounded-2xl p-4 flex flex-col items-center justify-center cursor-pointer transition ${
@@ -1657,17 +1866,31 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
         </div>
       </div>
 
-      {/* Modal de Configuración Dinámica de Categorías / Subcategorías de Carta */}
+      {/* Modal de Configuración Dinámica de Categorías / Subcategorías / Maestro de Cocinas */}
       {configModalType && (
         <ConfigManagerModal
-          title={configModalType === 'category' ? 'Categorías de Carta' : 'Subcategorías de Carta'}
-          options={configModalType === 'category' ? saleCategories : saleSubcategories}
+          title={
+            configModalType === 'category'
+              ? 'Categorías de Carta'
+              : configModalType === 'subcategory'
+              ? 'Subcategorías de Carta'
+              : 'Maestro de Cocinas (Monitor KDS)'
+          }
+          options={
+            configModalType === 'category'
+              ? saleCategories
+              : configModalType === 'subcategory'
+              ? saleSubcategories
+              : kitchens
+          }
           onClose={() => setConfigModalType(null)}
           onUpdate={(newOpts) => {
             if (configModalType === 'category') {
               setSaleCategories(newOpts);
-            } else {
+            } else if (configModalType === 'subcategory') {
               setSaleSubcategories(newOpts);
+            } else {
+              setKitchens(newOpts);
             }
           }}
         />

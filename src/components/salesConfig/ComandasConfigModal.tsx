@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Sliders, Users, ShoppingBag, Grid, Coffee, Plus, Trash2, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { X, Sliders, Users, ShoppingBag, Grid, Coffee, Plus, Trash2, CheckCircle2, ShieldAlert, MessageSquare, Pencil, Check } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { FormField, TextInput, SelectInput } from '../ui/Form';
 import { useApp } from '../../context/AppContext';
@@ -16,10 +16,15 @@ export const ComandasConfigModal: React.FC<ComandasConfigModalProps> = ({ onClos
     addOptionToGroup,
     deleteOptionFromGroup,
     toggleGroupSelectionType,
+    orderQuickNotes,
+    setOrderQuickNotes,
     showToast,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'maestros' | 'opciones' | 'pagos' | 'automatizaciones'>('opciones');
+  const [activeTab, setActiveTab] = useState<'maestros' | 'opciones' | 'notas' | 'pagos' | 'automatizaciones'>('opciones');
+  const [newQuickNote, setNewQuickNote] = useState('');
+  const [editingQuickNoteId, setEditingQuickNoteId] = useState<string | null>(null);
+  const [editingQuickNoteText, setEditingQuickNoteText] = useState('');
 
   // Form states for new option group
   const [newGroupName, setNewGroupName] = useState('');
@@ -97,9 +102,10 @@ export const ComandasConfigModal: React.FC<ComandasConfigModalProps> = ({ onClos
         </div>
 
         {/* Tabs Estilo PLEGMA */}
-        <div className="flex border-b border-slate-200 bg-slate-50 px-6 space-x-2 pt-2">
+        <div className="flex border-b border-slate-200 bg-slate-50 px-6 space-x-2 pt-2 overflow-x-auto no-scrollbar">
           {[
             { id: 'opciones', label: 'Grupos de Opciones / Modificadores', icon: Coffee },
+            { id: 'notas', label: 'Notas Rápidas', icon: MessageSquare },
             { id: 'maestros', label: 'Maestros del Módulo', icon: Grid },
             { id: 'pagos', label: 'Condiciones y Medios de Pago', icon: ShoppingBag },
             { id: 'automatizaciones', label: 'Automatizaciones & Reglas', icon: CheckCircle2 },
@@ -298,6 +304,195 @@ export const ComandasConfigModal: React.FC<ComandasConfigModalProps> = ({ onClos
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'notas' && (
+            <div className="space-y-5">
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start space-x-3">
+                <MessageSquare className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-900">
+                  <p className="font-bold">Notas Rápidas de Productos en Comandas:</p>
+                  <p className="mt-0.5">
+                    Estas etiquetas aparecen al tocar cualquier artículo de una comanda para agilizar las indicaciones a cocina/barra (ej. Sin sal, Sin TACC, Bien cocido, Salsa aparte).
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                  Agregar Nueva Nota Rápida
+                </h3>
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    value={newQuickNote}
+                    onChange={(e) => setNewQuickNote(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const clean = newQuickNote.trim();
+                        if (!clean) return;
+                        if (
+                          (orderQuickNotes || []).some(
+                            (n) => n.name.trim().toLowerCase() === clean.toLowerCase()
+                          )
+                        ) {
+                          showToast(`La nota "${clean}" ya existe.`, 'warning');
+                          return;
+                        }
+                        setOrderQuickNotes((prev) => [
+                          ...(prev || []),
+                          { id: `qnote-${Date.now()}`, name: clean, active: true },
+                        ]);
+                        setNewQuickNote('');
+                        showToast(`Nota rápida "${clean}" agregada.`, 'success');
+                      }
+                    }}
+                    placeholder="Ej: Sin TACC, Extra picante, Sin hielo, Tibio..."
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="w-4 h-4" />}
+                    onClick={() => {
+                      const clean = newQuickNote.trim();
+                      if (!clean) return;
+                      if (
+                        (orderQuickNotes || []).some(
+                          (n) => n.name.trim().toLowerCase() === clean.toLowerCase()
+                        )
+                      ) {
+                        showToast(`La nota "${clean}" ya existe.`, 'warning');
+                        return;
+                      }
+                      setOrderQuickNotes((prev) => [
+                        ...(prev || []),
+                        { id: `qnote-${Date.now()}`, name: clean, active: true },
+                      ]);
+                      setNewQuickNote('');
+                      showToast(`Nota rápida "${clean}" agregada.`, 'success');
+                    }}
+                  >
+                    Agregar
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Notas Configuradas ({(orderQuickNotes || []).length})
+                  </h3>
+                </div>
+
+                {(orderQuickNotes || []).length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500 font-semibold">
+                    No hay notas rápidas configuradas todavía.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(orderQuickNotes || []).map((note) => {
+                      const isEditing = editingQuickNoteId === note.id;
+                      return (
+                        <div
+                          key={note.id}
+                          className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white border border-slate-200 shadow-2xs"
+                        >
+                          {isEditing ? (
+                            <>
+                              <input
+                                type="text"
+                                value={editingQuickNoteText}
+                                onChange={(e) => setEditingQuickNoteText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    const clean = editingQuickNoteText.trim();
+                                    if (!clean) return;
+                                    setOrderQuickNotes((prev) =>
+                                      (prev || []).map((n) =>
+                                        n.id === note.id ? { ...n, name: clean } : n
+                                      )
+                                    );
+                                    setEditingQuickNoteId(null);
+                                    showToast('Nota rápida actualizada.', 'success');
+                                  } else if (e.key === 'Escape') {
+                                    setEditingQuickNoteId(null);
+                                  }
+                                }}
+                                autoFocus
+                                className="flex-1 min-w-0 px-2.5 py-1 text-xs font-bold bg-amber-50 border border-amber-400 rounded-lg focus:outline-none"
+                              />
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const clean = editingQuickNoteText.trim();
+                                    if (!clean) return;
+                                    setOrderQuickNotes((prev) =>
+                                      (prev || []).map((n) =>
+                                        n.id === note.id ? { ...n, name: clean } : n
+                                      )
+                                    );
+                                    setEditingQuickNoteId(null);
+                                    showToast('Nota rápida actualizada.', 'success');
+                                  }}
+                                  className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingQuickNoteId(null)}
+                                  className="p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 transition cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-xs font-bold text-slate-800 truncate">
+                                {note.name}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingQuickNoteId(note.id);
+                                    setEditingQuickNoteText(note.name);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer"
+                                  title="Editar nota"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOrderQuickNotes((prev) =>
+                                      (prev || []).filter((n) => n.id !== note.id)
+                                    );
+                                    showToast(`Nota "${note.name}" eliminada.`, 'info');
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Eliminar nota"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}

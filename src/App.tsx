@@ -32,6 +32,7 @@ import { PayrunsView } from './components/PayrunsView';
 import { MobileHomeView } from './components/MobileHomeView';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Toast } from './components/ui/Toast';
+import { OfflineSyncBanner } from './components/ui/OfflineSyncBanner';
 import { CurrentAccountView } from './components/CurrentAccountView';
 import { CashControlView } from './components/CashControlView';
 import { ReservationsView } from './components/ReservationsView';
@@ -244,6 +245,11 @@ function MainLayout() {
 
       {/* Main Container View Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden pb-20 md:pb-6 print:hidden">
+        {/* Banner de Conectividad / Lote Offline (visible solo sin internet o con cambios preguardados) */}
+        {currentTab !== 'monitor_cocina' && (
+          <OfflineSyncBanner />
+        )}
+
         {/* Banner Vista Consolidada Multi-Centro */}
         {isConsolidatedView && (
           <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-xs font-medium shadow-xs">

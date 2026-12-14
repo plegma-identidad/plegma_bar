@@ -14,6 +14,8 @@ const fmt = (n: number) =>
 
 export const SaleTicketModal: React.FC<SaleTicketModalProps> = ({ order, onClose }) => {
   const { branding } = useApp();
+  const activeItems = (order.items || []).filter((i) => !i.isVoided);
+  const activeTotal = activeItems.reduce((acc, i) => acc + i.subtotal, 0);
 
   const handlePrint = () => {
     window.print();
@@ -99,7 +101,7 @@ export const SaleTicketModal: React.FC<SaleTicketModalProps> = ({ order, onClose
               <span>Cant x Item</span>
               <span>Total</span>
             </div>
-            {order.items.map((item) => (
+            {activeItems.map((item) => (
               <div key={item.id} className="flex justify-between items-start">
                 <div className="w-2/3">
                   <span className="font-bold">{item.quantity}x</span> {item.productName}
@@ -108,7 +110,7 @@ export const SaleTicketModal: React.FC<SaleTicketModalProps> = ({ order, onClose
                   )}
                 </div>
                 <div className="w-1/3 text-right">
-                  {fmt(item.unitPrice * item.quantity)}
+                  {fmt(item.subtotal)}
                 </div>
               </div>
             ))}
@@ -117,7 +119,7 @@ export const SaleTicketModal: React.FC<SaleTicketModalProps> = ({ order, onClose
           <div className="space-y-1 text-right print:text-xs mb-4">
             <div className="flex justify-between text-slate-600 print:text-black">
               <span>Subtotal:</span>
-              <span>{fmt(order.subtotalAmount || order.totalAmount)}</span>
+              <span>{fmt(order.subtotalAmount || activeTotal)}</span>
             </div>
             {(order.discountAmount || 0) > 0 && (
               <div className="flex justify-between text-slate-600 print:text-black">
@@ -127,7 +129,7 @@ export const SaleTicketModal: React.FC<SaleTicketModalProps> = ({ order, onClose
             )}
             <div className="flex justify-between text-lg font-black pt-2 border-t border-slate-300 print:border-black">
               <span>TOTAL:</span>
-              <span>{fmt(order.finalTotal || order.totalAmount)}</span>
+              <span>{fmt(order.finalTotal || activeTotal)}</span>
             </div>
           </div>
 

@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useCenters } from '../context/CenterContext';
 import { Client, AppUser, Category, Warehouse, UserRole, UserProfile, GranularRole, ModuleActionLevel, ModuleAccessMatrix, CurrentAccountMovement, Provider, ProviderPurchase } from '../types';
 import { DEFAULT_RUBROS } from '../data/initialData';
+import { providersService } from '../services/providersService';
 import { Button } from './ui/Button';
 import { FormField, TextInput, SelectInput, SelectWithInlineAdd } from './ui/Form';
 import { SearchableSelect } from './ui/SearchableSelect';
@@ -523,7 +524,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
         isNew: true,
         data: {
           id: 'prov-' + Date.now(),
-          code: `PRV-00${providers.length + 1}`,
+          code: providersService.generateNextCode(providers),
           name: '',
           commercialName: '',
           phone: '',
@@ -557,9 +558,16 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       return;
     }
 
+    const existingProvider = !isNew
+      ? providers.find((p) => p.id === providerData.id)
+      : undefined;
+
     const formattedProvider: Provider = {
+      ...(existingProvider || {}),
       id: providerData.id,
-      code: providerData.code || `PRV-${Date.now()}`,
+      code: isNew
+        ? providersService.generateNextCode(providers)
+        : (providerData.code || existingProvider?.code || providersService.generateNextCode(providers)),
       name: cleanName,
       commercialName: providerData.commercialName?.trim() || cleanName,
       phone: providerData.phone?.trim() || '',
@@ -570,23 +578,38 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
       cuit: providerData.cuit?.trim() || '',
       active: Boolean(providerData.active),
       notes: providerData.notes || '',
-      contactName: providerData.contactName || cleanName,
-      whatsapp: providerData.phone || '',
+      contactName: providerData.contactName || existingProvider?.contactName || cleanName,
+      whatsapp: providerData.phone?.trim() || existingProvider?.whatsapp || '',
     };
 
     setConfirmDialog({
       title: isNew ? 'Confirmar Nuevo Proveedor' : 'Guardar Modificaciones de Proveedor',
       message: `¿Estás seguro de guardar los datos del proveedor "${formattedProvider.name}"?`,
       confirmText: isNew ? 'Crear Proveedor' : 'Guardar Cambios',
-      onConfirm: () => {
+      onConfirm: async () => {
         if (isNew) {
-          addProvider(formattedProvider);
-          showToast(`Proveedor "${formattedProvider.name}" registrado con éxito.`, 'success');
+          const saved = await addProvider(formattedProvider);
+          if (saved) {
+            showToast(`Proveedor "${saved.name}" registrado con éxito.`, 'success');
+            setFormModal(null);
+          } else {
+            showToast(
+              `No se pudo registrar el proveedor "${formattedProvider.name}". Revisa la consola o intenta nuevamente.`,
+              'danger'
+            );
+          }
         } else {
-          updateProvider(formattedProvider);
-          showToast(`Proveedor "${formattedProvider.name}" actualizado correctamente.`, 'success');
+          const saved = await updateProvider(formattedProvider);
+          if (saved) {
+            showToast(`Proveedor "${saved.name}" actualizado correctamente.`, 'success');
+            setFormModal(null);
+          } else {
+            showToast(
+              `No se pudo actualizar el proveedor "${formattedProvider.name}". Intenta nuevamente.`,
+              'danger'
+            );
+          }
         }
-        setFormModal(null);
       },
     });
   };
@@ -1366,9 +1389,9 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
     <div className="space-y-8 pb-12">
       {/* Toast Notification Component */}
       {toast && (
-        <div className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 z-[100] animate-bounce-short">
+        <div className="fixed top-4 sm:top-6 inset-x-0 px-3 sm:px-4 flex justify-center pointer-events-none z-[100] animate-bounce-short">
           <div
-            className={`flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 rounded-2xl shadow-2xl border text-xs sm:text-sm font-semibold text-white ${
+            className={`pointer-events-auto w-full max-w-md flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 rounded-2xl shadow-2xl border text-xs sm:text-sm font-semibold text-white ${
               toast.type === 'success'
                 ? 'bg-emerald-900 border-emerald-700 text-emerald-100'
                 : toast.type === 'danger'
@@ -1376,9 +1399,11 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                 : 'bg-slate-900 border-slate-700 text-slate-100'
             }`}
           >
-            <CheckCircle2 className="w-5 h-5 text-amber-400" />
-            <span>{toast.message}</span>
-            <button onClick={() => setToast(null)} className="ml-2 text-white/70 hover:text-white">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />
+              <span className="break-words">{toast.message}</span>
+            </div>
+            <button onClick={() => setToast(null)} className="ml-2 text-white/70 hover:text-white shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1838,6 +1863,10 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
             searchPlaceholder="Buscar proveedor por nombre, teléfono, email o rubro..."
             title="Proveedores Registrados"
             onRowClick={(p) => handleOpenProviderForm(p)}
+            pageSize={10}
+            pageSizeOptions={[10]}
+            maxBodyHeight="min(55vh, 480px)"
+            hideScrollbar
           />
         </div>
       )}

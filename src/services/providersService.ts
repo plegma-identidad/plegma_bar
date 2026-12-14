@@ -3,6 +3,36 @@ import { Provider } from '../types';
 
 export const providersService = {
   /**
+   * Genera el próximo código secuencial único (PRV-00XX) evitando colisiones con códigos existentes.
+   */
+  generateNextCode(existingProviders: Array<{ code?: string | null }> = []): string {
+    const existingSet = new Set(
+      existingProviders
+        .map((p) => (p?.code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    let maxSeq = 0;
+    for (const code of existingSet) {
+      const match = code.match(/^PRV-00(\d+)$/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!Number.isNaN(num) && num > maxSeq) {
+          maxSeq = num;
+        }
+      }
+    }
+
+    let nextNum = maxSeq + 1;
+    let candidate = `PRV-00${nextNum}`;
+    while (existingSet.has(candidate.toUpperCase())) {
+      nextNum += 1;
+      candidate = `PRV-00${nextNum}`;
+    }
+    return candidate;
+  },
+
+  /**
    * Obtiene todos los proveedores desde Supabase ordenados por nombre.
    */
   async getAll(): Promise<Provider[]> {
@@ -84,25 +114,52 @@ export const providersService = {
 
     if (!isNew) {
       dbPayload.id = provider.id;
+    } else if (!dbPayload.code || !String(dbPayload.code).trim()) {
+      const { data: existingCodes } = await supabase.from('providers').select('code');
+      dbPayload.code = this.generateNextCode(existingCodes || []);
     }
 
-    let { data, error } = await supabase
-      .from('providers')
-      .upsert(dbPayload)
-      .select('*')
-      .single();
-
-    // Fallback seguro si la columna logo_url aún no fue agregada en Supabase
-    if (error && (error.code === 'PGRST204' || error.code === '42703' || (error.message || '').includes('logo_url'))) {
-      console.warn(
-        'Columna "logo_url" no encontrada en public.providers. Ejecute supabase/migrations_provider_card_photo.sql en Supabase SQL Editor.'
-      );
-      const { logo_url: _ignored, ...fallbackPayload } = dbPayload;
-      const retry = await supabase
+    const executeUpsert = async (payload: any) => {
+      let { data, error } = await supabase
         .from('providers')
-        .upsert(fallbackPayload)
+        .upsert(payload)
         .select('*')
         .single();
+
+      // Fallback seguro si la columna logo_url aún no fue agregada en Supabase
+      if (error && (error.code === 'PGRST204' || error.code === '42703' || (error.message || '').includes('logo_url'))) {
+        console.warn(
+          'Columna "logo_url" no encontrada en public.providers. Ejecute supabase/migrations_provider_card_photo.sql en Supabase SQL Editor.'
+        );
+        const { logo_url: _ignored, ...fallbackPayload } = payload;
+        const retry = await supabase
+          .from('providers')
+          .upsert(fallbackPayload)
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      return { data, error };
+    };
+
+    let { data, error } = await executeUpsert(dbPayload);
+
+    // Si es un proveedor nuevo y el código ya existía (unique constraint 23505), generar uno libre y reintentar
+    if (
+      isNew &&
+      error &&
+      error.code === '23505' &&
+      ((error.message || '').toLowerCase().includes('code') || (error.details || '').toLowerCase().includes('code'))
+    ) {
+      const { data: existingCodes } = await supabase.from('providers').select('code');
+      const nextCode = this.generateNextCode(existingCodes || []);
+      console.warn(
+        `Código de proveedor duplicado ("${dbPayload.code}"). Reintentando con "${nextCode}".`
+      );
+      dbPayload.code = nextCode;
+      const retry = await executeUpsert(dbPayload);
       data = retry.data;
       error = retry.error;
     }

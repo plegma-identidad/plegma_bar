@@ -20,16 +20,19 @@ export const isManufacturingProduct = (
   category: string,
   catalog: SaleProduct[]
 ): boolean => {
-  const normName = (productName || '').trim().toLowerCase();
+  const normName = (productName || '').trim().replace(/\s+/g, ' ').toLowerCase();
   
-  // Buscar en el maestro de productos de venta
-  const matched = catalog.find(
-    (p) => p.id === productId || (p.name && p.name.trim().toLowerCase() === normName)
-  );
+  // Buscar en el maestro de productos de venta (priorizando coincidencia exacta por ID)
+  const matched =
+    (productId ? catalog.find((p) => p.id === productId) : undefined) ||
+    catalog.find(
+      (p) => p.name && p.name.trim().replace(/\s+/g, ' ').toLowerCase() === normName
+    );
 
   if (matched) {
     const pType = String(matched.productType || '').toLowerCase();
-    if (pType.includes('reventa')) {
+    const pCode = String(matched.code || '').trim().toUpperCase();
+    if (pType.includes('reventa') || pCode.startsWith('REV-') || pCode.startsWith('RVD-')) {
       return false; // Excluido: producto envasado / reventa directa
     }
     if (pType.includes('fab') || (matched.recipeComponents && matched.recipeComponents.length > 0)) {
@@ -67,6 +70,23 @@ const getNormalizedItemKey = (name: string, comment?: string, options?: any[]): 
 const KDS_LOCAL_EVENT = 'plegma:kds-updated';
 const KDS_BROADCAST_CHANNEL = 'plegma_kds_events';
 const KDS_SUPABASE_BROADCAST_TOPIC = 'plegma_kds_live_events';
+
+/**
+ * Calcula el tiempo total de ciclo en minutos de un lote de cocina finalizado (creación -> listo).
+ */
+export const getBatchCycleMinutes = (batch: KitchenBatch): number => {
+  if (batch.createdAt && batch.finishedAt) {
+    const startMs = new Date(batch.createdAt).getTime();
+    const endMs = new Date(batch.finishedAt).getTime();
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {
+      return Number(((endMs - startMs) / 60000).toFixed(1));
+    }
+  }
+  if (batch.totalMinutes && batch.totalMinutes > 0) {
+    return Number(batch.totalMinutes);
+  }
+  return Math.max(0, Number(batch.waitMinutes || 0) + Number(batch.prepMinutes || 0));
+};
 
 export const kitchenService = {
   /**
@@ -183,6 +203,7 @@ export const kitchenService = {
         orderId: row.order_id,
         orderNumber: row.order_number,
         batchNumber: row.batch_number || 1,
+        centerId: row.center_id || undefined,
         status: (row.status as KitchenBatchStatus) || 'Pendiente',
         saleTypeName: row.sale_type_name || 'Salón',
         tableName: row.table_name || undefined,
@@ -210,6 +231,110 @@ export const kitchenService = {
   },
 
   /**
+   * Obtiene lotes históricos finalizados (Listo / Entregado) para el panel de Indicadores KDS
+   * (Diario, Semanal, Mensual y Paretos), permitiendo filtrar por cocina/concesión específica o ver todas.
+   */
+  async getMetricsBatches(options?: {
+    sinceIso?: string;
+    centerId?: string | 'ALL';
+  }): Promise<KitchenBatch[]> {
+    try {
+      let query = supabase
+        .from('kitchen_batches')
+        .select('*')
+        .in('status', ['Listo', 'Entregado'])
+        .order('created_at', { ascending: false });
+
+      if (options?.sinceIso) {
+        query = query.gte('created_at', options.sinceIso);
+      }
+
+      if (options?.centerId && options.centerId !== 'ALL') {
+        query = query.eq('center_id', options.centerId);
+      } else if (!options?.centerId) {
+        query = applyCenterFilter(query);
+      }
+
+      const { data: batchesData, error: batchesError } = await query;
+
+      if (batchesError) {
+        console.error('Error al obtener métricas de cocina de Supabase:', batchesError);
+        return [];
+      }
+
+      if (!batchesData || batchesData.length === 0) {
+        return [];
+      }
+
+      const batchIds = batchesData.map((b: any) => b.id);
+      const itemsByBatch = new Map<string, KitchenBatchItem[]>();
+
+      for (let i = 0; i < batchIds.length; i += 150) {
+        const chunk = batchIds.slice(i, i + 150);
+        const { data: itemsData, error: itemsError } = await supabase
+          .from('kitchen_batch_items')
+          .select('*')
+          .in('batch_id', chunk);
+
+        if (itemsError) {
+          console.warn('Error al obtener ítems para métricas de cocina:', itemsError);
+          continue;
+        }
+
+        (itemsData || []).forEach((row: any) => {
+          const item: KitchenBatchItem = {
+            id: row.id,
+            batchId: row.batch_id,
+            saleOrderItemId: row.sale_order_item_id || undefined,
+            productId: row.product_id || '',
+            productName: row.product_name,
+            category: row.category || undefined,
+            quantity: Number(row.quantity) || 1,
+            selectedOptions: row.selected_options || [],
+            lineComment: row.line_comment || undefined,
+            itemStatus: (row.item_status as any) || 'Activo',
+            alertMessage: row.alert_message || undefined,
+            createdAt: row.created_at,
+          };
+          const list = itemsByBatch.get(row.batch_id) || [];
+          list.push(item);
+          itemsByBatch.set(row.batch_id, list);
+        });
+      }
+
+      return batchesData.map((row: any) => ({
+        id: row.id,
+        orderId: row.order_id,
+        orderNumber: row.order_number,
+        batchNumber: row.batch_number || 1,
+        centerId: row.center_id || undefined,
+        status: (row.status as KitchenBatchStatus) || 'Listo',
+        saleTypeName: row.sale_type_name || 'Salón',
+        tableName: row.table_name || undefined,
+        clientName: row.client_name || undefined,
+        generalNotes: row.general_notes || undefined,
+        deliveryAddress: row.delivery_address || undefined,
+        createdAt: row.created_at,
+        startedAt: row.started_at || undefined,
+        startedByUserId: row.started_by_user_id || undefined,
+        startedByUserName: row.started_by_user_name || undefined,
+        finishedAt: row.finished_at || undefined,
+        finishedByUserId: row.finished_by_user_id || undefined,
+        finishedByUserName: row.finished_by_user_name || undefined,
+        deliveredAt: row.delivered_at || undefined,
+        waitMinutes: Number(row.wait_minutes) || 0,
+        prepMinutes: Number(row.prep_minutes) || 0,
+        deliveryMinutes: Number(row.delivery_minutes) || 0,
+        totalMinutes: Number(row.total_minutes) || 0,
+        items: itemsByBatch.get(row.id) || [],
+      }));
+    } catch (err) {
+      console.error('Exception en kitchenService.getMetricsBatches:', err);
+      return [];
+    }
+  },
+
+  /**
    * Crea o actualiza lotes de cocina desde una Comanda de Ventas POS
    * - Filtra únicamente productos de FABRICACIÓN (excluye Reventa)
    * - Si es un agregado posterior, genera un nuevo lote (batch_number = N)
@@ -226,22 +351,24 @@ export const kitchenService = {
         return { success: false, message: 'La comanda no posee ID válido para cocina.' };
       }
 
-      // 1. Filtrar solo ítems de Fabricación
-      const kitchenItems = (order.items || []).filter((item) =>
-        isManufacturingProduct(item.productId, item.productName, item.category, catalog)
+      // 1. Filtrar solo ítems activos (no anulados) de Fabricación
+      const kitchenItems = (order.items || []).filter(
+        (item) =>
+          !item.isVoided &&
+          isManufacturingProduct(item.productId, item.productName, item.category, catalog)
       );
 
-      // Si la comanda no tiene ningún producto de elaboración (ej: solo bebidas envasadas)
-      if (kitchenItems.length === 0) {
+      // 2. Obtener lotes previos existentes de esta comanda (activos y finalizados)
+      const existingBatches = await this.getBatches({ activeOnly: false, orderId: order.id });
+
+      // Si no hay productos activos de elaboración NI lotes previos que cancelar en cocina
+      if (kitchenItems.length === 0 && existingBatches.length === 0) {
         return {
           success: true,
           batchCreated: false,
           message: 'La comanda solo contiene productos de reventa. No requiere envío a cocina.',
         };
       }
-
-      // 2. Obtener lotes previos existentes de esta comanda (activos y finalizados)
-      const existingBatches = await this.getBatches({ activeOnly: false, orderId: order.id });
 
       // Calcular qué ítems ya fueron enviados en lotes anteriores (incluye lotes ya finalizados/entregados)
       const previouslySentItemKeys = new Map<string, number>();
@@ -532,7 +659,7 @@ export const kitchenService = {
         .eq('batch_id', batchId)
         .in('item_status', ['Pendiente', 'Activo']);
 
-      // Sincronizar estado en Comandas POS
+      // Sincronizar estado en Comandas POS (sin pisar comandas ya facturadas/canceladas)
       if (batch.order_id) {
         await supabase
           .from('sale_orders')
@@ -540,7 +667,9 @@ export const kitchenService = {
             kitchen_status: 'En preparación',
             t_kitchen_start: nowIso,
           })
-          .eq('id', batch.order_id);
+          .eq('id', batch.order_id)
+          .not('status', 'in', '("Facturado","Cancelado")')
+          .is('billing_details', null);
       }
 
       this.notifyKitchenUpdate('batch_started');
@@ -552,6 +681,83 @@ export const kitchenService = {
     } catch (err) {
       console.error('Exception en startBatch:', err);
       return { success: false, message: 'Error inesperado al iniciar preparación.' };
+    }
+  },
+
+  /**
+   * Valida si una comanda puede cobrarse/cerrarse verificando su estado en el Monitor de Cocina (KDS).
+   * Regla: no se puede cobrar si existen lotes abiertos (Pendiente / En preparación) en cocina,
+   * o si contiene productos de fabricación que aún no fueron marcados como preparados (Listo) en KDS.
+   * Comandas compuestas únicamente por productos de Reventa (sin lotes abiertos en cocina) sí pueden cobrarse.
+   */
+  async canOrderBeBilled(
+    order: SaleOrder,
+    catalog: SaleProduct[]
+  ): Promise<{ allowed: boolean; reason?: string }> {
+    try {
+      const hasManufacturingItems = (order.items || []).some(
+        (item) =>
+          !item.isVoided &&
+          isManufacturingProduct(item.productId, item.productName, item.category, catalog)
+      );
+
+      if (order.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.id)) {
+        const { data: batches, error } = await supabase
+          .from('kitchen_batches')
+          .select('id, status')
+          .eq('order_id', order.id);
+
+        if (!error && Array.isArray(batches)) {
+          const openBatches = batches.filter(
+            (b: any) => b.status === 'Pendiente' || b.status === 'En preparación'
+          );
+          if (openBatches.length > 0) {
+            return {
+              allowed: false,
+              reason:
+                'No se puede cobrar esta comanda: todavía figura pendiente o en preparación en el Monitor de Cocina (KDS). Debe marcarse como preparada/lista en cocina antes de cobrar.',
+            };
+          }
+
+          if (hasManufacturingItems) {
+            const finishedBatches = batches.filter(
+              (b: any) => b.status === 'Listo' || b.status === 'Entregado'
+            );
+            if (finishedBatches.length === 0) {
+              return {
+                allowed: false,
+                reason:
+                  'No se puede cobrar esta comanda: contiene productos de elaboración que aún no fueron marcados como preparados en el Monitor de Cocina (KDS).',
+              };
+            }
+          }
+
+          return { allowed: true };
+        }
+      }
+
+      // Respaldo en memoria si no hubo consulta a BD
+      if (hasManufacturingItems) {
+        const isPreparedInMemory =
+          order.kitchenStatus === 'Listo' ||
+          order.status === 'Listo' ||
+          order.status === 'Entregado';
+        if (!isPreparedInMemory) {
+          return {
+            allowed: false,
+            reason:
+              'No se puede cobrar esta comanda hasta que el Monitor de Cocina (KDS) la marque como preparada/lista.',
+          };
+        }
+      }
+
+      return { allowed: true };
+    } catch (err) {
+      console.error('Error en canOrderBeBilled:', err);
+      return {
+        allowed: false,
+        reason: 'No se pudo verificar el estado en el Monitor de Cocina. Intentá nuevamente.',
+      };
     }
   },
 
@@ -604,8 +810,10 @@ export const kitchenService = {
       }
 
       // Regla de negocio: preferentemente debe haber pasado por 'En preparación'
-      const startedAt = batch.started_at ? new Date(batch.started_at) : new Date(batch.created_at);
+      const createdAt = new Date(batch.created_at);
+      const startedAt = batch.started_at ? new Date(batch.started_at) : createdAt;
       const prepMinutes = Math.max(0, Math.round((now.getTime() - startedAt.getTime()) / 60000));
+      const totalMinutes = Math.max(0, Math.round((now.getTime() - createdAt.getTime()) / 60000));
 
       const payload = {
         status: 'Listo',
@@ -613,6 +821,7 @@ export const kitchenService = {
         finished_by_user_id: userId && /^[0-9a-f-]{36}$/i.test(userId) ? userId : null,
         finished_by_user_name: userName || 'Cocina',
         prep_minutes: prepMinutes,
+        total_minutes: totalMinutes,
       };
 
       const { error: updateError } = await supabase
@@ -633,16 +842,27 @@ export const kitchenService = {
         .neq('item_status', 'Cancelado');
 
       // Sincronizar con Comandas POS para que pase a 'Listo' (azul)
+      // Solo si NO quedan otros lotes abiertos de la misma comanda y la comanda NO está ya Facturada/Cancelada
       if (batch.order_id) {
-        await supabase
-          .from('sale_orders')
-          .update({
-            status: 'Listo',
-            kitchen_status: 'Listo',
-            t3_kitchen_output_at: nowIso,
-            t_kitchen_end: nowIso,
-          })
-          .eq('id', batch.order_id);
+        const { data: remainingOpen } = await supabase
+          .from('kitchen_batches')
+          .select('id')
+          .eq('order_id', batch.order_id)
+          .in('status', ['Pendiente', 'En preparación']);
+
+        if (!remainingOpen || remainingOpen.length === 0) {
+          await supabase
+            .from('sale_orders')
+            .update({
+              status: 'Listo',
+              kitchen_status: 'Listo',
+              t3_kitchen_output_at: nowIso,
+              t_kitchen_end: nowIso,
+            })
+            .eq('id', batch.order_id)
+            .not('status', 'in', '("Facturado","Cancelado")')
+            .is('billing_details', null);
+        }
       }
 
       this.notifyKitchenUpdate('batch_finished');

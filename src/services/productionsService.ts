@@ -3,6 +3,29 @@ import { ProductionProduct, ProductionRecipeItem } from '../types';
 
 export const productionsService = {
   /**
+   * Genera el próximo código secuencial libre para producciones: PROD-XXX
+   */
+  generateNextCode(
+    existingProductions: Array<{ id?: string; code?: string | null }> = [],
+    excludeId?: string
+  ): string {
+    const existingCodes = new Set(
+      existingProductions
+        .filter((p) => !excludeId || p.id !== excludeId)
+        .map((p) => (p?.code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    let seq = 1;
+    let candidate = `PROD-${String(seq).padStart(3, '0')}`;
+    while (existingCodes.has(candidate)) {
+      seq += 1;
+      candidate = `PROD-${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  },
+
+  /**
    * Obtiene todos los productos de producción (semielaborados) junto con sus recetas de insumos
    */
   async getAll(): Promise<ProductionProduct[]> {
@@ -249,12 +272,18 @@ export const productionsService = {
   },
 
   /**
-   * Clona una producción con un nuevo código identificador y su receta de insumos
+   * Clona una producción con un nuevo código secuencial limpio (PROD-XXX) y su receta de insumos
    */
-  async duplicate(id: string, original: ProductionProduct): Promise<ProductionProduct | null> {
+  async duplicate(
+    id: string,
+    original: ProductionProduct,
+    existingProductions: Array<{ id?: string; code?: string | null }> = []
+  ): Promise<ProductionProduct | null> {
     try {
-      const newCode = `${original.code}-COPIA-${Math.floor(100 + Math.random() * 900)}`;
-      const newName = `${original.name} (Copia)`;
+      const pool = existingProductions.length > 0 ? existingProductions : [original];
+      const newCode = this.generateNextCode(pool);
+      const baseName = (original.name || '').replace(/(\s*\(Copia\))+$/i, '').trim();
+      const newName = `${baseName} (Copia)`;
 
       const clonedPayload: Partial<ProductionProduct> = {
         code: newCode,

@@ -3,6 +3,34 @@ import { SaleProduct, RecipeComponent, ProductionProduct } from '../types';
 
 export const saleProductsService = {
   /**
+   * Genera el próximo código secuencial libre según el tipo de producto:
+   * - Fabricación -> PRD-XXX
+   * - Reventa     -> REV-XXX
+   */
+  generateNextCode(
+    targetType: 'FABRICACION' | 'REVENTA' | string,
+    existingProducts: Array<{ id?: string; code?: string | null }> = [],
+    excludeProductId?: string
+  ): string {
+    const isFab = String(targetType || '').toLowerCase().includes('fab');
+    const prefix = isFab ? 'PRD-' : 'REV-';
+    const existingCodes = new Set(
+      existingProducts
+        .filter((p) => !excludeProductId || p.id !== excludeProductId)
+        .map((p) => (p?.code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    let seq = 1;
+    let candidate = `${prefix}${String(seq).padStart(3, '0')}`;
+    while (existingCodes.has(candidate)) {
+      seq += 1;
+      candidate = `${prefix}${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  },
+
+  /**
    * Obtiene todos los productos de venta (Carta) junto con sus componentes de receta
    */
   async getAll(): Promise<SaleProduct[]> {
@@ -21,14 +49,36 @@ export const saleProductsService = {
         return [];
       }
 
-      // Obtener todas las recetas de una sola vez
-      const { data: recipesData, error: recError } = await supabase
-        .from('sale_product_recipes')
-        .select('*');
+      // Obtener todas las recetas y asignaciones de cocina de una sola vez
+      const [{ data: recipesData, error: recError }, { data: kitchenMapData, error: kmError }] =
+        await Promise.all([
+          supabase.from('sale_product_recipes').select('*'),
+          supabase
+            .from('config_options')
+            .select('id, name, active')
+            .eq('type', 'product_kitchen_map')
+            .eq('active', true),
+        ]);
 
       if (recError) {
         console.warn('Error al obtener recetas de Supabase:', recError.message);
       }
+      if (kmError) {
+        console.warn('Error al obtener asignación de cocinas de Supabase:', kmError.message);
+      }
+
+      const kitchenByProductId = new Map<string, string>();
+      (kitchenMapData || []).forEach((row: any) => {
+        const raw = String(row.name || '');
+        const sepIdx = raw.indexOf('::');
+        if (sepIdx > 0) {
+          const prodId = raw.slice(0, sepIdx).trim();
+          const kitchen = raw.slice(sepIdx + 2).trim();
+          if (prodId && kitchen) {
+            kitchenByProductId.set(prodId, kitchen);
+          }
+        }
+      });
 
       const recipesByProduct = new Map<string, RecipeComponent[]>();
       (recipesData || []).forEach((row: any) => {
@@ -58,6 +108,7 @@ export const saleProductsService = {
           productType: (isFab ? 'FABRICACION' : 'REVENTA') as any,
           category: row.category,
           subcategory: row.subcategory,
+          kitchenName: row.kitchen_name || kitchenByProductId.get(row.id) || undefined,
           sellingPrice: Number(row.selling_price) || 0,
           costPrice: Number(row.cost_price) || 0,
           profitMargin: Number(row.profit_margin) || 0,
@@ -179,6 +230,25 @@ export const saleProductsService = {
 
       const savedId = savedProd.id;
 
+      // Sincronizar asignación de cocina en config_options (type = 'product_kitchen_map')
+      const resolvedKitchenName =
+        normalizedType === 'Fabricación' ? (product.kitchenName || '').trim() || undefined : undefined;
+      try {
+        await supabase
+          .from('config_options')
+          .delete()
+          .eq('type', 'product_kitchen_map')
+          .like('name', `${savedId}::%`);
+
+        if (resolvedKitchenName) {
+          await supabase
+            .from('config_options')
+            .insert([{ type: 'product_kitchen_map', name: `${savedId}::${resolvedKitchenName}`, active: true }]);
+        }
+      } catch (kmSaveErr) {
+        console.warn('Advertencia al guardar asignación de cocina del producto:', kmSaveErr);
+      }
+
       // Sincronizar componentes de receta si es Fabricación
       let savedComponents: RecipeComponent[] = [];
       const componentsToSync = product.recipeComponents || product.recipe || [];
@@ -251,17 +321,33 @@ export const saleProductsService = {
             savedComponents = componentsToSync;
           }
         }
+      } else if (!isNew) {
+        // Si el producto pasó de Fabricación a Reventa, eliminar cualquier componente de receta previo
+        try {
+          const { error: delErr } = await supabase
+            .from('sale_product_recipes')
+            .delete()
+            .eq('sale_product_id', savedId);
+
+          if (delErr) {
+            console.warn('Advertencia al limpiar receta de producto cambiado a Reventa:', delErr.message);
+          }
+        } catch (delCatch) {
+          console.warn('Error al limpiar sale_product_recipes en cambio a Reventa:', delCatch);
+        }
       }
 
       const finalRecipes = savedComponents.length > 0 ? savedComponents : (normalizedType === 'Fabricación' ? componentsToSync : []);
+      const savedIsFab = String(savedProd.product_type || '').toLowerCase().includes('fab');
 
       return {
         id: savedProd.id,
         code: savedProd.code,
         name: savedProd.name,
-        productType: savedProd.product_type,
+        productType: (savedIsFab ? 'FABRICACION' : 'REVENTA') as any,
         category: savedProd.category,
         subcategory: savedProd.subcategory,
+        kitchenName: resolvedKitchenName,
         sellingPrice: Number(savedProd.selling_price) || 0,
         costPrice: Number(savedProd.cost_price) || 0,
         profitMargin: Number(savedProd.profit_margin) || 0,

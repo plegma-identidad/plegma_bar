@@ -77,8 +77,16 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
     setError('');
   };
 
+  // Solo ítems activos (excluye artículos anulados)
+  const billableItems = useMemo(
+    () => (order.items || []).filter((i) => !i.isVoided),
+    [order.items]
+  );
+
   // Parcial por Productos selection
-  const [selectedItemIds, setSelectedItemIds] = useState<string[]>(order.items.map((i) => i.id));
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>(() =>
+    (order.items || []).filter((i) => !i.isVoided).map((i) => i.id)
+  );
 
   // Parcial por Monto state
   const [customAmount, setCustomAmount] = useState<string>(String(order.totalAmount));
@@ -124,7 +132,7 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
   const calculatedTotal = useMemo(() => {
     if (billingMode === 'total') return order.totalAmount;
     if (billingMode === 'parcial_productos') {
-      return order.items
+      return billableItems
         .filter((i) => selectedItemIds.includes(i.id))
         .reduce((acc, i) => acc + i.subtotal, 0);
     }
@@ -136,7 +144,7 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
       return splitLines.reduce((acc, l) => acc + l.amount, 0);
     }
     return order.totalAmount;
-  }, [billingMode, order.totalAmount, order.items, selectedItemIds, customAmount, splitLines]);
+  }, [billingMode, order.totalAmount, billableItems, selectedItemIds, customAmount, splitLines]);
 
   const toggleItemSelection = (id: string) => {
     if (selectedItemIds.includes(id)) {
@@ -220,7 +228,10 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
       paymentCondition,
       paymentMethod: billingMode === 'multiples_medios' ? 'Múltiples Medios' : primaryMethodName,
       splitPayments: billingMode === 'multiples_medios' ? splitLines : undefined,
-      billedItems: billingMode === 'parcial_productos' ? order.items.filter((i) => selectedItemIds.includes(i.id)) : order.items,
+      billedItems:
+        billingMode === 'parcial_productos'
+          ? billableItems.filter((i) => selectedItemIds.includes(i.id))
+          : billableItems,
       billedAmount: calculatedTotal,
       notes,
       requester: isCurrentAccountPayment ? requester.trim() || undefined : undefined,
@@ -393,10 +404,10 @@ export const SplitBillingModal: React.FC<SplitBillingModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                 <span>Seleccionar productos a cobrar en este pago:</span>
-                <span className="text-slate-500">{selectedItemIds.length} de {order.items.length} ítems</span>
+                <span className="text-slate-500">{selectedItemIds.length} de {billableItems.length} ítems</span>
               </div>
               <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 max-h-48 overflow-y-auto bg-white">
-                {order.items.map((item) => {
+                {billableItems.map((item) => {
                   const isChecked = selectedItemIds.includes(item.id);
                   return (
                     <label

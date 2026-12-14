@@ -63,6 +63,7 @@ import { itemsService } from '../services/itemsService';
 import { clientsService } from '../services/clientsService';
 import { posConfigService } from '../services/posConfigService';
 import { employeesService } from '../services/employeesService';
+import { offlineSyncService, isLikelyNetworkError } from '../services/offlineSyncService';
 import { usersService } from '../services/usersService';
 import { saleOrdersService } from '../services/saleOrdersService';
 import { cashService } from '../services/cashService';
@@ -171,9 +172,9 @@ interface AppContextType {
   hasPermission: (permission: keyof UserPermissions) => boolean;
   updateRolePermissions: (role: UserRole, newPerms: Partial<UserPermissions>) => void;
   providers: Provider[];
-  addProvider: (provider: Provider) => void;
-  updateProvider: (provider: Provider) => void;
-  deleteProvider: (providerId: string) => void;
+  addProvider: (provider: Provider) => Promise<Provider | null>;
+  updateProvider: (provider: Provider) => Promise<Provider | null>;
+  deleteProvider: (providerId: string) => Promise<boolean>;
   clients: Client[];
   addOrUpdateClient: (client: Client) => Promise<void>;
   deleteClient: (clientId: string) => Promise<void>;
@@ -192,10 +193,14 @@ interface AppContextType {
   itemSubcategories: ConfigOption[];
   itemUnits: ConfigOption[];
   clientDestinations: ConfigOption[];
+  orderQuickNotes: ConfigOption[];
+  kitchens: ConfigOption[];
   setItemCategories: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   setItemSubcategories: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   setItemUnits: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   setClientDestinations: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
+  setOrderQuickNotes: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
+  setKitchens: React.Dispatch<React.SetStateAction<ConfigOption[]>>;
   employees: Employee[];
   addOrUpdateEmployee: (emp: Employee) => void;
   toggleEmployeeStatus: (employeeId: string) => void;
@@ -276,6 +281,7 @@ interface AppContextType {
 
   // Sale Orders (Pedidos y Ventas)
   saleOrders: SaleOrder[];
+  refreshSaleOrders: () => Promise<void>;
   createSaleOrder: (data: Omit<SaleOrder, 'id' | 'orderNumber' | 'createdAt' | 'status' | 'createdByUserId' | 'createdByUserName' | 't1CreatedAt'>) => Promise<{ success: boolean; message: string; order?: SaleOrder }>;
   updateSaleOrder: (order: SaleOrder) => Promise<{ success: boolean; message: string }>;
   generateComandaPDF: (orderId: string) => Promise<{ success: boolean; message: string; pdfUrl?: string }>;
@@ -476,6 +482,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [productionUnits, setProductionUnits] = useState<ConfigOption[]>([]);
   const [productionWarehouses, setProductionWarehouses] = useState<ConfigOption[]>([]);
   const [clientDestinations, setClientDestinations] = useState<ConfigOption[]>([]);
+  const DEFAULT_ORDER_QUICK_NOTES: ConfigOption[] = [
+    { id: 'qnote-1', name: 'Sin sal', active: true },
+    { id: 'qnote-2', name: 'Sin cebolla', active: true },
+    { id: 'qnote-3', name: 'A punto', active: true },
+    { id: 'qnote-4', name: 'Bien cocido', active: true },
+    { id: 'qnote-5', name: 'Jugoso', active: true },
+    { id: 'qnote-6', name: 'Salsa aparte', active: true },
+    { id: 'qnote-7', name: 'Con hielo', active: true },
+    { id: 'qnote-8', name: 'Sin hielo', active: true },
+    { id: 'qnote-9', name: 'Para compartir', active: true },
+    { id: 'qnote-10', name: 'Para llevar', active: true },
+  ];
+  const [orderQuickNotes, setOrderQuickNotes] = useState<ConfigOption[]>(DEFAULT_ORDER_QUICK_NOTES);
+  const DEFAULT_KITCHENS: ConfigOption[] = [
+    { id: 'kitch-1', name: 'Cocina Principal', active: true },
+    { id: 'kitch-2', name: 'Parrilla / Plancha', active: true },
+    { id: 'kitch-3', name: 'Pizzería', active: true },
+    { id: 'kitch-4', name: 'Barra / Cafetería', active: true },
+  ];
+  const [kitchens, setKitchens] = useState<ConfigOption[]>(DEFAULT_KITCHENS);
 
   // Limpiar localStorage legado de opciones de configuración, proveedores, clientes, insumos, empleados, usuarios, comandas, caja, CC y consumos
   useEffect(() => {
@@ -504,11 +530,67 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) { }
   }, []);
 
+  // Sincronización de centro activo con el motor Offline-First (Opción A)
+  const saleProductsRef = React.useRef<SaleProduct[]>([]);
+
+  useEffect(() => {
+    if (activeCenterId) {
+      offlineSyncService.setActiveCenter(activeCenterId);
+    }
+    offlineSyncService.registerCatalogProvider(() => saleProductsRef.current);
+  }, [activeCenterId]);
+
+  useEffect(() => {
+    const unsubscribe = offlineSyncService.subscribeData(async (ev) => {
+      if (activeCenterId && ev.centerId !== activeCenterId) return;
+      if (ev.type === 'SYNC_COMPLETED') {
+        try {
+          const fetched = await saleOrdersService.getAll();
+          setSaleOrders(fetched);
+          offlineSyncService.saveSnapshotPatch({ saleOrders: fetched }, activeCenterId || undefined);
+          showToast('Conectividad restablecida: lote de cambios sincronizado con Supabase.', 'success');
+        } catch (err) {
+          console.warn('No se pudo refrescar comandas tras sincronización:', err);
+        }
+      } else if (ev.type === 'SNAPSHOT_UPDATED') {
+        const status = offlineSyncService.getStatus(activeCenterId || undefined);
+        if (!status.isOnline || status.pendingCount > 0) {
+          const snap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+          if (snap?.saleOrders) {
+            setSaleOrders(snap.saleOrders);
+          }
+        }
+      }
+    });
+    return () => unsubscribe();
+  }, [activeCenterId]);
+
   // Carga inicial desde Supabase para Módulos 1, 2, 3, 4, 6, 7, 8, 9 y 10
   useEffect(() => {
     const fetchInitialDataFromSupabase = async () => {
+      // 1. Hidratación inmediata desde memoria local (Snapshot Offline-First)
+      const localSnap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+      if (localSnap) {
+        if (localSnap.saleOrders?.length) setSaleOrders(localSnap.saleOrders);
+        if (localSnap.saleProducts?.length) setSaleProducts(localSnap.saleProducts);
+        if (localSnap.combos?.length) setCombos(localSnap.combos);
+        if (localSnap.kitchens?.length) setKitchens(localSnap.kitchens);
+        if (localSnap.orderQuickNotes?.length) setOrderQuickNotes(localSnap.orderQuickNotes);
+        if (localSnap.cashShifts?.length) setCashShifts(localSnap.cashShifts);
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        offlineSyncService.markOffline();
+        return;
+      }
+
       try {
-        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders, fetchedClientDests] = await Promise.all([
+        // Si quedaron cambios preguardados de una sesión offline anterior, enviarlos primero antes de leer Supabase
+        if (offlineSyncService.getQueue(activeCenterId || undefined).length > 0) {
+          await offlineSyncService.flushQueue(activeCenterId || undefined, localSnap?.saleProducts || []);
+        }
+
+        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders, fetchedClientDests, fetchedQuickNotes, fetchedKitchens] = await Promise.all([
           configService.getByType('category'),
           configService.getByType('subcategory'),
           configService.getByType('unit'),
@@ -539,11 +621,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           combosService.getAll(),
           purchaseOrdersService.getAll(),
           configService.getByType('client_destination'),
+          configService.getByType('order_quick_note'),
+          configService.getByType('kitchen'),
         ]);
         setItemCategories(cats);
         setItemSubcategories(subcats);
         setItemUnits(units);
         setClientDestinations(fetchedClientDests || []);
+        setOrderQuickNotes(
+          fetchedQuickNotes && fetchedQuickNotes.length > 0
+            ? fetchedQuickNotes
+            : DEFAULT_ORDER_QUICK_NOTES
+        );
+        setKitchens(
+          fetchedKitchens && fetchedKitchens.length > 0 ? fetchedKitchens : DEFAULT_KITCHENS
+        );
         setSaleCategories(saleCats && saleCats.length > 0 ? saleCats : [
           { id: 'scat-1', name: 'Hamburguesas', active: true },
           { id: 'scat-2', name: 'Pizzas', active: true },
@@ -651,8 +743,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setProductionProducts(fetchedProductionProducts);
         setCombos(fetchedCombos);
         setOrders(fetchedPurchaseOrders || []);
+
+        // Guardar snapshot operativo actualizado en memoria local para continuidad ante cortes de internet
+        offlineSyncService.markOnline();
+        offlineSyncService.saveSnapshotPatch(
+          {
+            saleOrders: fetchedSaleOrders,
+            saleProducts: fetchedSaleProducts,
+            combos: fetchedCombos,
+            cashShifts: fetchedShifts,
+            kitchens: fetchedKitchens && fetchedKitchens.length > 0 ? fetchedKitchens : undefined,
+            orderQuickNotes: fetchedQuickNotes && fetchedQuickNotes.length > 0 ? fetchedQuickNotes : undefined,
+          },
+          activeCenterId || undefined
+        );
       } catch (err) {
         console.error('Error al cargar datos iniciales de Supabase:', err);
+        if (isLikelyNetworkError(err)) {
+          offlineSyncService.markOffline();
+        }
       }
     };
 
@@ -691,6 +800,82 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setClientDestinations(fresh);
     } catch (e) {
       console.error('Error al sincronizar destinos de clientes con Supabase:', e);
+    }
+  };
+
+  const saveOrderQuickNotes = async (action: React.SetStateAction<ConfigOption[]>) => {
+    const prev = orderQuickNotes;
+    const next = typeof action === 'function' ? action(prev) : action;
+    setOrderQuickNotes(next);
+
+    const isUuid = (id: string) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+    try {
+      const prevMap = new Map<string, ConfigOption>(prev.map((o) => [o.id, o]));
+      const nextIds = new Set(next.map((o) => o.id));
+
+      for (const p of prev) {
+        if (!nextIds.has(p.id) && isUuid(p.id)) {
+          await configService.delete(p.id);
+        }
+      }
+
+      for (const item of next) {
+        if (!isUuid(item.id)) {
+          await configService.create('order_quick_note', item.name.trim(), item.active);
+        } else if (prevMap.has(item.id)) {
+          const old = prevMap.get(item.id)!;
+          if (old.name !== item.name || old.active !== item.active) {
+            await configService.update(item.id, { name: item.name.trim(), active: item.active });
+          }
+        }
+      }
+
+      const fresh = await configService.getByType('order_quick_note');
+      if (fresh.length > 0 || next.length === 0) {
+        setOrderQuickNotes(fresh);
+      }
+    } catch (e) {
+      console.error('Error al sincronizar notas rápidas con Supabase:', e);
+    }
+  };
+
+  const saveKitchens = async (action: React.SetStateAction<ConfigOption[]>) => {
+    const prev = kitchens;
+    const next = typeof action === 'function' ? action(prev) : action;
+    setKitchens(next);
+
+    const isUuid = (id: string) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+    try {
+      const prevMap = new Map<string, ConfigOption>(prev.map((o) => [o.id, o]));
+      const nextIds = new Set(next.map((o) => o.id));
+
+      for (const p of prev) {
+        if (!nextIds.has(p.id) && isUuid(p.id)) {
+          await configService.delete(p.id);
+        }
+      }
+
+      for (const item of next) {
+        if (!isUuid(item.id)) {
+          await configService.create('kitchen', item.name.trim(), item.active);
+        } else if (prevMap.has(item.id)) {
+          const old = prevMap.get(item.id)!;
+          if (old.name !== item.name || old.active !== item.active) {
+            await configService.update(item.id, { name: item.name.trim(), active: item.active });
+          }
+        }
+      }
+
+      const fresh = await configService.getByType('kitchen');
+      if (fresh.length > 0 || next.length === 0) {
+        setKitchens(fresh);
+      }
+    } catch (e) {
+      console.error('Error al sincronizar maestro de cocinas con Supabase:', e);
     }
   };
 
@@ -2897,6 +3082,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // PRODUCTOS DE VENTA (CARTA) Y PRODUCCIONES
   // ----------------------------------------------------
   const [saleProducts, setSaleProducts] = useState<SaleProduct[]>([]);
+  useEffect(() => {
+    saleProductsRef.current = saleProducts;
+  }, [saleProducts]);
   const [productionProducts, setProductionProducts] = useState<ProductionProduct[]>([]);
 
   const addOrUpdateSaleProduct = async (product: SaleProduct): Promise<{ success: boolean; message: string; product?: SaleProduct }> => {
@@ -2929,8 +3117,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const ok = await saleProductsService.delete(productId);
       if (ok) {
         if (targetProd?.code) {
-          // Eliminar físicamente los archivos de Storage correspondientes a este producto
-          storageService.deleteProductFolder(targetProd.code).catch((err) => {
+          // Eliminar físicamente los archivos de Storage que no sean compartidos por otros productos
+          storageService.deleteProductFolder(targetProd.code, productId).catch((err) => {
             console.warn('Error al limpiar archivos en Storage para producto eliminado:', err);
           });
         }
@@ -2969,11 +3157,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...rc,
       id: '',
     }));
+    const nextCode = saleProductsService.generateNextCode(prod.productType, saleProducts);
+    const baseName = (prod.name || '').replace(/(\s*\(Copia\))+$/i, '').trim();
     const duplicated: SaleProduct = {
       ...prod,
       id: '',
-      code: `${prod.code}-COP`,
-      name: `${prod.name} (Copia)`,
+      code: nextCode,
+      name: `${baseName} (Copia)`,
       recipe: duplicatedRecipes,
       recipeComponents: duplicatedRecipes,
     };
@@ -3081,8 +3271,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const ok = await productionsService.delete(productId);
       if (ok) {
         if (targetProd?.code) {
-          // Eliminar físicamente los archivos de Storage correspondientes a esta producción
-          storageService.deleteProductionFolder(targetProd.code).catch((err) => {
+          // Eliminar físicamente los archivos de Storage que no sean compartidos por otras producciones
+          storageService.deleteProductionFolder(targetProd.code, productId).catch((err) => {
             console.warn('Error al limpiar archivos en Storage para producción eliminada:', err);
           });
         }
@@ -3116,7 +3306,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const duplicateProductionProduct = async (productId: string): Promise<{ success: boolean; message: string; product?: ProductionProduct }> => {
     const prod = productionProducts.find((p) => p.id === productId);
     if (!prod) return { success: false, message: 'Producción no encontrada.' };
-    const duplicated = await productionsService.duplicate(productId, prod);
+    const duplicated = await productionsService.duplicate(productId, prod, productionProducts);
     if (duplicated) {
       setProductionProducts((prev) => [duplicated, ...prev]);
       showToast(`Producción "${duplicated.name}" duplicada con éxito.`, 'success');
@@ -3191,7 +3381,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const c = combos.find((item) => item.id === comboId);
     if (!c) return { success: false, message: 'Combo no encontrado.' };
     try {
-      const duplicated = await combosService.duplicate(c);
+      const duplicated = await combosService.duplicate(c, combos);
       if (duplicated) {
         setCombos((prev) => [duplicated, ...prev]);
         showToast(`Combo "${duplicated.name}" duplicado con éxito.`, 'success');
@@ -3209,6 +3399,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // PEDIDOS Y VENTAS (COMMERCIAL ENGINE)
   // ----------------------------------------------------
   const [saleOrders, setSaleOrders] = useState<SaleOrder[]>([]);
+
+  const refreshSaleOrders = async () => {
+    const status = offlineSyncService.getStatus(activeCenterId || undefined);
+    if (!status.isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      const snap = offlineSyncService.getSnapshot(activeCenterId || undefined);
+      if (snap?.saleOrders) setSaleOrders(snap.saleOrders);
+      return;
+    }
+    if (status.pendingCount > 0) {
+      await offlineSyncService.flushQueue(activeCenterId || undefined, saleProducts);
+    }
+    try {
+      const fetched = await saleOrdersService.getAll();
+      setSaleOrders(fetched);
+      offlineSyncService.saveSnapshotPatch({ saleOrders: fetched }, activeCenterId || undefined);
+    } catch (err) {
+      console.warn('Error al refrescar pedidos desde Supabase:', err);
+      if (isLikelyNetworkError(err)) {
+        offlineSyncService.markOffline();
+      }
+    }
+  };
 
   const createSaleOrder = async (data: Omit<SaleOrder, 'id' | 'orderNumber' | 'createdAt' | 'status' | 'createdByUserId' | 'createdByUserName' | 't1CreatedAt'>): Promise<{ success: boolean; message: string; order?: SaleOrder }> => {
     // Validation: Mandatory open cash shift to take orders (Observacion 4)
@@ -3241,8 +3453,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const nowStr = getNowStr(); // [A02] Timestamp SYS
     const activeUser = users.find((u) => u.id === activeUserId);
 
-    // Dynamic Recalculation (A04)
-    const recalculatedTotal = data.items.reduce((acc, i) => acc + i.subtotal, 0);
+    // Dynamic Recalculation (A04) — excluye artículos anulados
+    const recalculatedTotal = data.items.reduce(
+      (acc, i) => acc + (i.isVoided ? 0 : i.subtotal),
+      0
+    );
 
     const orderToSave: SaleOrder = {
       ...data,
@@ -3256,16 +3471,49 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdByUserName: activeUser?.name || 'Usuario Autenticado',
     };
 
-    const saved = await saleOrdersService.save(orderToSave);
-    const finalOrder = saved || { ...orderToSave, id: 'ord-' + Date.now() };
+    const isCurrentlyOffline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline;
 
-    setSaleOrders((prev) => [finalOrder, ...prev]);
+    let saved: SaleOrder | null = null;
+    if (!isCurrentlyOffline) {
+      try {
+        saved = await saleOrdersService.save(orderToSave);
+      } catch (err) {
+        if (isLikelyNetworkError(err)) {
+          offlineSyncService.markOffline();
+        }
+      }
+    }
+
+    if (!saved) {
+      const offlineOrder: SaleOrder = {
+        ...orderToSave,
+        id: `offline-ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
+      offlineSyncService.markOffline();
+      setSaleOrders((prev) => [offlineOrder, ...prev]);
+      offlineSyncService.applyLocalOrderChange(offlineOrder, saleProducts, activeCenterId || undefined);
+      offlineSyncService.enqueue(
+        'CREATE_ORDER',
+        { order: offlineOrder, userId: activeUserId, userName: activeUser?.name },
+        activeCenterId || undefined
+      );
+      return {
+        success: true,
+        message: `Sin conexión: Pedido #${offlineOrder.orderNumber} guardado en memoria local. Se enviará al volver internet.`,
+        order: offlineOrder,
+      };
+    }
+
+    setSaleOrders((prev) => [saved!, ...prev]);
+    offlineSyncService.applyLocalOrderChange(saved, saleProducts, activeCenterId || undefined);
 
     // Sincronizar automáticamente con Monitor de Cocina (KDS) si contiene productos de fabricación
-    kitchenService.syncOrderToKitchen(finalOrder, saleProducts, activeUserId, activeUser?.name)
+    kitchenService.syncOrderToKitchen(saved, saleProducts, activeUserId, activeUser?.name)
       .catch((err) => console.warn('Advertencia al sincronizar cocina en creación de pedido:', err));
 
-    return { success: true, message: `Pedido #${finalOrder.orderNumber || nextNum} registrado exitosamente.`, order: finalOrder };
+    return { success: true, message: `Pedido #${saved.orderNumber || nextNum} registrado exitosamente.`, order: saved };
   };
 
   const updateSaleOrder = async (updatedOrder: SaleOrder): Promise<{ success: boolean; message: string }> => {
@@ -3277,18 +3525,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: 'Los pedidos facturados están bloqueados para modificaciones (R08).' };
     }
 
-    // Dynamic Recalculation (A04)
-    const recalculatedTotal = updatedOrder.items.reduce((acc, i) => acc + i.subtotal, 0);
+    // Dynamic Recalculation (A04) — excluye artículos anulados
+    const recalculatedTotal = updatedOrder.items.reduce(
+      (acc, i) => acc + (i.isVoided ? 0 : i.subtotal),
+      0
+    );
     const finalOrderPayload = { ...updatedOrder, totalAmount: recalculatedTotal };
-
-    const saved = await saleOrdersService.save(finalOrderPayload);
-    const finalOrder = saved || finalOrderPayload;
     const activeUser = users.find((u) => u.id === activeUserId);
 
-    setSaleOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? finalOrder : o)));
+    const isCurrentlyOffline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      finalOrderPayload.id.startsWith('offline-');
+
+    let saved: SaleOrder | null = null;
+    if (!isCurrentlyOffline) {
+      try {
+        saved = await saleOrdersService.save(finalOrderPayload);
+      } catch (err) {
+        if (isLikelyNetworkError(err)) {
+          offlineSyncService.markOffline();
+        }
+      }
+    }
+
+    if (!saved) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        offlineSyncService.markOffline();
+      }
+      setSaleOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? finalOrderPayload : o)));
+      offlineSyncService.applyLocalOrderChange(finalOrderPayload, saleProducts, activeCenterId || undefined);
+      offlineSyncService.enqueue(
+        'UPDATE_ORDER',
+        { order: finalOrderPayload, userId: activeUserId, userName: activeUser?.name },
+        activeCenterId || undefined
+      );
+      return {
+        success: true,
+        message: `Pedido #${updatedOrder.orderNumber} guardado en memoria local (pendiente de sincronizar).`,
+      };
+    }
+
+    setSaleOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? saved! : o)));
+    offlineSyncService.applyLocalOrderChange(saved, saleProducts, activeCenterId || undefined);
 
     // Sincronizar con Monitor de Cocina (KDS): gestiona automáticamente agregados posteriores y cancelaciones
-    kitchenService.syncOrderToKitchen(finalOrder, saleProducts, activeUserId, activeUser?.name)
+    kitchenService.syncOrderToKitchen(saved, saleProducts, activeUserId, activeUser?.name)
       .catch((err) => console.warn('Advertencia al sincronizar cocina en actualización de pedido:', err));
 
     return { success: true, message: `Pedido #${updatedOrder.orderNumber} actualizado correctamente.` };
@@ -3298,9 +3580,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const target = saleOrders.find((o) => o.id === orderId);
     if (!target) return { success: false, message: 'Pedido no encontrado.' };
 
-    // [R02] Validación de ítems en comanda
-    if (!target.items || target.items.length === 0) {
-      return { success: false, message: 'No se puede emitir comanda a cocina sin artículos cargados (R02).' };
+    // [R02] Validación de ítems activos en comanda
+    const activeComandaItems = (target.items || []).filter((i) => !i.isVoided);
+    if (activeComandaItems.length === 0) {
+      return { success: false, message: 'No se puede emitir comanda a cocina sin artículos activos cargados (R02).' };
     }
 
     const nowStr = getNowStr();
@@ -3308,20 +3591,42 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const pdfUrl = `comanda_${target.orderNumber}.pdf`;
     const newStatus = target.status === 'Pendiente' ? 'Comandado' : target.status;
 
-    await saleOrdersService.updateStatus(orderId, newStatus, { t2ComandaAt: nowStr });
+    const updatedLocal: SaleOrder = {
+      ...target,
+      status: newStatus as any,
+      t2ComandaAt: nowStr,
+      comandaPdfUrl: pdfUrl,
+    };
 
-    setSaleOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-            ...o,
-            status: newStatus as any,
-            t2ComandaAt: nowStr, // [A05] Timestamp T2
-            comandaPdfUrl: pdfUrl,
-          }
-          : o
-      )
-    );
+    const isOfflineMode =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      orderId.startsWith('offline-');
+
+    let remoteOk = false;
+    if (!isOfflineMode) {
+      try {
+        remoteOk = await saleOrdersService.updateStatus(orderId, newStatus, { t2ComandaAt: nowStr });
+      } catch (err) {
+        if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+      }
+    }
+
+    setSaleOrders((prev) => prev.map((o) => (o.id === orderId ? updatedLocal : o)));
+    offlineSyncService.applyLocalOrderChange(updatedLocal, saleProducts, activeCenterId || undefined);
+
+    if (!remoteOk) {
+      offlineSyncService.enqueue(
+        'UPDATE_ORDER_STATUS',
+        { orderId, status: newStatus, timestamps: { t2ComandaAt: nowStr } },
+        activeCenterId || undefined
+      );
+      return {
+        success: true,
+        message: `Comanda #${target.orderNumber} emitida en modo local (se sincronizará al volver internet).`,
+        pdfUrl,
+      };
+    }
 
     // Sincronizar emisión en el Monitor de Cocina
     kitchenService.syncOrderToKitchen(target, saleProducts, activeUserId, activeUser?.name)
@@ -3344,21 +3649,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       timestamps.t4DeliveredAt = nowStr;
     }
 
-    await saleOrdersService.updateStatus(orderId, status, timestamps);
+    const updatedLocal: SaleOrder = {
+      ...target,
+      status,
+      ...(timestamps.t3KitchenOutputAt ? { t3KitchenOutputAt: timestamps.t3KitchenOutputAt } : {}),
+      ...(timestamps.t4DeliveredAt ? { t4DeliveredAt: timestamps.t4DeliveredAt } : {}),
+    };
 
-    setSaleOrders((prev) =>
-      prev.map((o) => {
-        if (o.id !== orderId) return o;
-        const updated: SaleOrder = { ...o, status };
-        if (status === 'Listo' && !o.t3KitchenOutputAt) {
-          updated.t3KitchenOutputAt = nowStr; // [A06] T3 Salida Cocina
-        }
-        if (status === 'Entregado' && !o.t4DeliveredAt) {
-          updated.t4DeliveredAt = nowStr; // [A06] T4 Entrega
-        }
-        return updated;
-      })
-    );
+    const isOfflineMode =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      orderId.startsWith('offline-');
+
+    let remoteOk = false;
+    if (!isOfflineMode) {
+      try {
+        remoteOk = await saleOrdersService.updateStatus(orderId, status, timestamps);
+      } catch (err) {
+        if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+      }
+    }
+
+    setSaleOrders((prev) => prev.map((o) => (o.id === orderId ? updatedLocal : o)));
+    offlineSyncService.applyLocalOrderChange(updatedLocal, saleProducts, activeCenterId || undefined);
+
+    if (!remoteOk) {
+      offlineSyncService.enqueue(
+        'UPDATE_ORDER_STATUS',
+        { orderId, status, timestamps },
+        activeCenterId || undefined
+      );
+      return {
+        success: true,
+        message: `Estado del Pedido #${target.orderNumber} actualizado en memoria local a "${status}".`,
+      };
+    }
 
     return { success: true, message: `Estado del Pedido #${target.orderNumber} actualizado a "${status}".` };
   };
@@ -3367,9 +3692,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const target = saleOrders.find((o) => o.id === orderId);
     if (!target) return { success: false, message: 'Pedido no encontrado.' };
 
-    // [R01] Validación de ítems en facturación
-    if (!target.items || target.items.length === 0) {
-      return { success: false, message: 'No se permite facturar un pedido que no posea al menos 1 artículo (R01).' };
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      target.id.startsWith('offline-')
+    ) {
+      return {
+        success: false,
+        message:
+          'Sin conexión a internet (o comanda aún pendiente de sincronizar): las comandas y cocina siguen guardadas en memoria local, pero el cobro en caja requiere conexión para evitar desfasajes contables.',
+      };
+    }
+
+    // [R01] Validación de ítems activos en facturación
+    const activeBillingItems = (target.items || []).filter((i) => !i.isVoided);
+    if (activeBillingItems.length === 0) {
+      return { success: false, message: 'No se permite facturar un pedido que no posea al menos 1 artículo activo (R01).' };
+    }
+
+    // [R01-KDS] Validación obligatoria contra Monitor de Cocina (KDS)
+    const kitchenCheck = await kitchenService.canOrderBeBilled(target, saleProducts);
+    if (!kitchenCheck.allowed) {
+      return {
+        success: false,
+        message:
+          kitchenCheck.reason ||
+          'No se puede cobrar la comanda porque aún no fue marcada como preparada en el Monitor de Cocina (KDS).',
+      };
     }
 
     // [R07] Validación de Caja Abierta activa
@@ -3505,6 +3854,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setSaleOrders((prev) =>
       prev.map((o) => (o.id === orderId ? updatedOrder : o))
     );
+    offlineSyncService.applyLocalOrderChange(updatedOrder, saleProducts, activeCenterId || undefined);
 
     return { success: true, message: `Pedido #${target.orderNumber} facturado exitosamente. Ticket ${ticketNum} emitido.`, ticketNumber: ticketNum };
   };
@@ -3517,11 +3867,40 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: 'No se puede anular un pedido que ya ha sido facturado (R08).' };
     }
 
-    await saleOrdersService.updateStatus(orderId, 'Cancelado');
+    const updatedLocal: SaleOrder = {
+      ...target,
+      status: 'Cancelado',
+      generalNotes: reason ? `[CANCELADO]: ${reason}` : target.generalNotes,
+    };
 
-    setSaleOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelado' as const, generalNotes: reason ? `[CANCELADO]: ${reason}` : o.generalNotes } : o))
-    );
+    const isOfflineMode =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !offlineSyncService.getStatus(activeCenterId || undefined).isOnline ||
+      orderId.startsWith('offline-');
+
+    let remoteOk = false;
+    if (!isOfflineMode) {
+      try {
+        remoteOk = await saleOrdersService.updateStatus(orderId, 'Cancelado');
+      } catch (err) {
+        if (isLikelyNetworkError(err)) offlineSyncService.markOffline();
+      }
+    }
+
+    setSaleOrders((prev) => prev.map((o) => (o.id === orderId ? updatedLocal : o)));
+    offlineSyncService.applyLocalOrderChange(updatedLocal, saleProducts, activeCenterId || undefined);
+
+    if (!remoteOk) {
+      offlineSyncService.enqueue(
+        'UPDATE_ORDER_STATUS',
+        { orderId, status: 'Cancelado' },
+        activeCenterId || undefined
+      );
+      return {
+        success: true,
+        message: `Pedido #${target.orderNumber} anulado en memoria local (pendiente de sincronizar).`,
+      };
+    }
 
     return { success: true, message: `Pedido #${target.orderNumber} anulado.` };
   };
@@ -3676,25 +4055,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  const addProvider = async (newProvider: Provider) => {
+  const addProvider = async (newProvider: Provider): Promise<Provider | null> => {
     const saved = await providersService.save(newProvider);
     if (saved) {
-      setProviders((prev) => [saved, ...(prev || [])]);
+      setProviders((prev) => {
+        const list = prev || [];
+        if (list.some((p) => p.id === saved.id)) {
+          return list.map((p) => (p.id === saved.id ? saved : p));
+        }
+        return [saved, ...list];
+      });
+      logAudit('Crear Proveedor', 'proveedor', saved.id, saved.name);
     }
+    return saved;
   };
 
-  const updateProvider = async (updatedProvider: Provider) => {
+  const updateProvider = async (updatedProvider: Provider): Promise<Provider | null> => {
     const saved = await providersService.save(updatedProvider);
     if (saved) {
       setProviders((prev) => (prev || []).map((p) => (p.id === saved.id ? saved : p)));
+      logAudit('Actualizar Proveedor', 'proveedor', saved.id, saved.name);
     }
+    return saved;
   };
 
-  const deleteProvider = async (providerId: string) => {
+  const deleteProvider = async (providerId: string): Promise<boolean> => {
     const success = await providersService.delete(providerId);
     if (success) {
       setProviders((prev) => (prev || []).filter((p) => p.id !== providerId));
     }
+    return success;
   };
 
   const addOrUpdateClient = async (client: Client) => {
@@ -4631,6 +5021,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         toggleSaleTypeStatus,
         deleteSaleTypeConfig,
         saleOrders,
+        refreshSaleOrders,
         createSaleOrder,
         updateSaleOrder,
         generateComandaPDF,
@@ -4690,10 +5081,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         itemSubcategories,
         itemUnits,
         clientDestinations,
+        orderQuickNotes,
+        kitchens,
         setItemCategories: saveItemCategories as any,
         setItemSubcategories: saveItemSubcategories as any,
         setItemUnits: saveItemUnits as any,
         setClientDestinations: saveClientDestinations as any,
+        setOrderQuickNotes: saveOrderQuickNotes as any,
+        setKitchens: saveKitchens as any,
         saleCategories,
         saleSubcategories,
         setSaleCategories: saveSaleCategories as any,

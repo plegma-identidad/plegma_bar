@@ -528,9 +528,9 @@ export const combosService = {
    */
   async delete(id: string, code?: string): Promise<boolean> {
     try {
-      // 1. Eliminar carpeta física en Storage
+      // 1. Eliminar carpeta física en Storage (protegiendo archivos compartidos con otros combos)
       if (code) {
-        await storageService.deleteComboFolder(code);
+        await storageService.deleteComboFolder(code, id);
       } else {
         const { data: combo } = await supabase
           .from('combos')
@@ -539,9 +539,9 @@ export const combosService = {
           .single();
 
         if (combo?.code) {
-          await storageService.deleteComboFolder(combo.code);
+          await storageService.deleteComboFolder(combo.code, id);
         } else if (combo?.image_url) {
-          await storageService.deleteComboMedia(combo.image_url);
+          await storageService.deleteComboMedia(combo.image_url, id);
         }
       }
 
@@ -587,15 +587,43 @@ export const combosService = {
   },
 
   /**
-   * Duplica un combo existente
+   * Genera el próximo código secuencial libre para combos: CMB-XXX
    */
-  async duplicate(originalCombo: Combo): Promise<Combo | null> {
-    const randomSuffix = Math.floor(100 + Math.random() * 900);
+  generateNextCode(
+    existingCombos: Array<{ id?: string; code?: string | null }> = [],
+    excludeId?: string
+  ): string {
+    const existingCodes = new Set(
+      existingCombos
+        .filter((c) => !excludeId || c.id !== excludeId)
+        .map((c) => (c?.code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    let seq = 1;
+    let candidate = `CMB-${String(seq).padStart(3, '0')}`;
+    while (existingCodes.has(candidate)) {
+      seq += 1;
+      candidate = `CMB-${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  },
+
+  /**
+   * Duplica un combo existente asignando el próximo código secuencial limpio (CMB-XXX)
+   */
+  async duplicate(
+    originalCombo: Combo,
+    existingCombos: Array<{ id?: string; code?: string | null }> = []
+  ): Promise<Combo | null> {
+    const pool = existingCombos.length > 0 ? existingCombos : [originalCombo];
+    const nextCode = this.generateNextCode(pool);
+    const baseName = (originalCombo.name || '').replace(/(\s*\(Copia\))+$/i, '').trim();
     const duplicated: Partial<Combo> = {
       ...originalCombo,
       id: undefined,
-      code: `${originalCombo.code}-C${randomSuffix}`,
-      name: `${originalCombo.name} (Copia)`,
+      code: nextCode,
+      name: `${baseName} (Copia)`,
       imageUrl: originalCombo.imageUrl,
       active: true,
       sections: (originalCombo.sections || []).map((sec, sIdx) => ({
