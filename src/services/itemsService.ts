@@ -4,6 +4,37 @@ import { Item, ProviderItemRelation } from '../types';
 
 export const itemsService = {
   /**
+   * Genera el próximo código secuencial único (INS-XXX / INS-XXXX) evitando colisiones
+   * con códigos existentes en el catálogo.
+   */
+  generateNextCode(existingItems: Array<{ code?: string | null }> = []): string {
+    const existingSet = new Set(
+      existingItems
+        .map((it) => (it?.code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    let maxSeq = 0;
+    for (const code of existingSet) {
+      const match = code.match(/^INS-(\d+)$/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!Number.isNaN(num) && num > maxSeq) {
+          maxSeq = num;
+        }
+      }
+    }
+
+    let nextNum = Math.max(100, maxSeq + 1);
+    let candidate = `INS-${String(nextNum).padStart(3, '0')}`;
+    while (existingSet.has(candidate.toUpperCase())) {
+      nextNum += 1;
+      candidate = `INS-${String(nextNum).padStart(3, '0')}`;
+    }
+    return candidate;
+  },
+
+  /**
    * Obtiene el catálogo compartido de insumos desde Supabase y superpone el stock
    * propio de la concesión activa desde center_item_stocks (en modo consolidado suma stock).
    */
@@ -63,30 +94,47 @@ export const itemsService = {
           centerStock?.maxStock != null ? centerStock.maxStock : Number(row.max_stock) || 0,
         currentPrice: Number(row.current_price) || 0,
         active: row.active ?? true,
+        createdAt: row.created_at || undefined,
       };
     });
   },
 
   /**
-   * Guarda o actualiza un insumo en el catálogo compartido y actualiza su stock en la concesión activa.
+   * Guarda o actualiza un insumo en el catálogo compartido devolviendo resultado detallado
+   * (item guardado o mensaje de error). Reintenta automáticamente si ocurre colisión de código (23505).
    */
-  async save(item: Item): Promise<Item | null> {
+  async saveDetailed(item: Item): Promise<{ item: Item | null; error: string | null }> {
     const isNew = !item.id || item.id.startsWith('item-') || item.id.startsWith('ins-');
+    const toFinite = (val: any, fallback = 0) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    const cleanName = (item.name || '').trim();
+    if (!cleanName) {
+      return { item: null, error: 'El nombre del insumo es obligatorio.' };
+    }
+
+    let codeToUse = (item.code || '').trim();
+    if (isNew && !codeToUse) {
+      const { data: existingCodes } = await supabase.from('items').select('code');
+      codeToUse = this.generateNextCode(existingCodes || []);
+    }
 
     const dbPayload: any = {
-      code: item.code,
-      name: item.name,
-      description: item.description,
-      category: item.category,
-      subcategory: item.subcategory,
-      brand: item.brand,
-      storage_unit: item.storageUnit,
-      purchase_unit: item.purchaseUnit,
-      pack_quantity: item.packQuantity,
-      location: item.location,
-      min_stock: item.minStock,
-      max_stock: item.maxStock,
-      current_price: item.currentPrice,
+      code: codeToUse,
+      name: cleanName,
+      description: (item.description || cleanName).trim(),
+      category: (item.category || '').trim() || 'Almacén',
+      subcategory: (item.subcategory || '').trim(),
+      brand: (item.brand || '').trim() || 'Genérica',
+      storage_unit: (item.storageUnit || '').trim() || 'un',
+      purchase_unit: (item.purchaseUnit || '').trim() || 'un',
+      pack_quantity: Math.max(1, toFinite(item.packQuantity, 1)),
+      location: (item.location || '').trim(),
+      min_stock: toFinite(item.minStock, 0),
+      max_stock: toFinite(item.maxStock, 0),
+      current_price: toFinite(item.currentPrice, 0),
       active: item.active ?? true,
     };
 
@@ -94,51 +142,90 @@ export const itemsService = {
       dbPayload.id = item.id;
     }
 
-    const { data, error } = await supabase
-      .from('items')
-      .upsert(dbPayload)
-      .select('*')
-      .single();
+    const executeUpsert = async (payload: any) =>
+      supabase.from('items').upsert(payload).select('*').single();
 
-    if (error) {
+    let { data, error } = await executeUpsert(dbPayload);
+
+    // Si es un insumo nuevo y el código ya existía (unique constraint 23505), generar uno libre y reintentar
+    let retryCount = 0;
+    while (
+      isNew &&
+      retryCount < 3 &&
+      error &&
+      error.code === '23505' &&
+      ((error.message || '').toLowerCase().includes('code') ||
+        (error.details || '').toLowerCase().includes('code'))
+    ) {
+      retryCount += 1;
+      const { data: existingCodes } = await supabase.from('items').select('code');
+      const nextCode = this.generateNextCode(existingCodes || []);
+      console.warn(
+        `Código de insumo duplicado ("${dbPayload.code}"). Reintentando (${retryCount}/3) con "${nextCode}".`
+      );
+      dbPayload.code = nextCode;
+      const retry = await executeUpsert(dbPayload);
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !data) {
       console.error('Error al guardar insumo en Supabase:', error);
-      return null;
+      return {
+        item: null,
+        error: error?.message || 'Error desconocido al guardar el insumo en Supabase.',
+      };
     }
 
     // Persistir stock físico aislado en center_item_stocks para la concesión activa
     const writeCenterId = getWriteCenterId();
     if (writeCenterId) {
-      await supabase.from('center_item_stocks').upsert(
+      const { error: stockError } = await supabase.from('center_item_stocks').upsert(
         {
           center_id: writeCenterId,
           item_id: data.id,
-          current_stock: Number(item.currentStock) || 0,
-          min_stock: Number(item.minStock) || 0,
-          max_stock: item.maxStock != null ? Number(item.maxStock) : null,
+          current_stock: toFinite(item.currentStock, 0),
+          min_stock: toFinite(item.minStock, 0),
+          max_stock: item.maxStock != null ? toFinite(item.maxStock, 0) : null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'center_id,item_id' }
       );
+      if (stockError) {
+        console.warn('Advertencia al actualizar stock en center_item_stocks:', stockError);
+      }
     }
 
     return {
-      id: data.id,
-      code: data.code,
-      name: data.name,
-      description: data.description || '',
-      category: data.category,
-      subcategory: data.subcategory || '',
-      brand: data.brand || '',
-      storageUnit: data.storage_unit || 'un',
-      purchaseUnit: data.purchase_unit || 'un',
-      packQuantity: Number(data.pack_quantity) || 1,
-      location: data.location || 'Depósito',
-      currentStock: Number(item.currentStock) || 0,
-      minStock: Number(item.minStock) || 0,
-      maxStock: Number(item.maxStock) || 0,
-      currentPrice: Number(data.current_price) || 0,
-      active: data.active ?? true,
+      item: {
+        id: data.id,
+        code: data.code,
+        name: data.name,
+        description: data.description || '',
+        category: data.category,
+        subcategory: data.subcategory || '',
+        brand: data.brand || '',
+        storageUnit: data.storage_unit || 'un',
+        purchaseUnit: data.purchase_unit || 'un',
+        packQuantity: Number(data.pack_quantity) || 1,
+        location: data.location || 'Depósito',
+        currentStock: toFinite(item.currentStock, 0),
+        minStock: toFinite(item.minStock, 0),
+        maxStock: toFinite(item.maxStock, 0),
+        currentPrice: Number(data.current_price) || 0,
+        active: data.active ?? true,
+        createdAt: data.created_at || undefined,
+      },
+      error: null,
     };
+  },
+
+  /**
+   * Guarda o actualiza un insumo en el catálogo compartido y actualiza su stock en la concesión activa.
+   */
+  async save(item: Item): Promise<Item | null> {
+    const { item: saved } = await this.saveDetailed(item);
+    return saved;
   },
 
   /**

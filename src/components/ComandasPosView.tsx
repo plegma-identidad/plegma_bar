@@ -368,6 +368,9 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
         const ov = overrideMap.get(`sale_product::${p.id}`);
         const effectivePrice =
           ov && ov.priceOverride !== null ? ov.priceOverride : Number(p.sellingPrice) || 0;
+        const activeExtraGroups = (p.extraGroups || []).filter(
+          (g) => g.active !== false && (g.options || []).length > 0
+        );
         return {
           id: p.id,
           code: p.code || 'PRD',
@@ -376,7 +379,8 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
           unitPrice: effectivePrice,
           costPrice: Number(p.costPrice) || 0,
           requiresSideOption: false,
-          isConfigurable: false,
+          isConfigurable: activeExtraGroups.length > 0,
+          extraGroups: activeExtraGroups.length > 0 ? activeExtraGroups : undefined,
           imageUrl: p.imageUrl,
         };
       });
@@ -2103,10 +2107,11 @@ export function ComandasPosView({ onNavigateToKds }: ComandasPosViewProps = {}) 
       {/* Modal 2: Configuración de Maestros (Drawer ⚙️) */}
       {isConfigOpen && <ComandasConfigModal onClose={() => setIsConfigOpen(false)} />}
 
-      {/* Modal 3: Configurador de Producto Estándar */}
+      {/* Modal 3: Configurador de Producto Estándar / Extras & Acompañamientos */}
       {selectedCatalogItem && (
         <ProductConfiguratorModal
           product={selectedCatalogItem}
+          optionGroups={selectedCatalogItem.extraGroups}
           onClose={() => setSelectedCatalogItem(null)}
           onConfirmItem={handleConfirmConfiguredItem}
         />

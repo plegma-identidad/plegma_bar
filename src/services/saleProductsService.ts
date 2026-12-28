@@ -1,5 +1,28 @@
 import { supabase } from '../lib/supabase';
-import { SaleProduct, RecipeComponent, ProductionProduct } from '../types';
+import { SaleProduct, RecipeComponent, ProductionProduct, ProductOptionGroup } from '../types';
+
+function normalizeExtraGroups(raw: any): ProductOptionGroup[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((g) => g && typeof g === 'object' && String(g.name || '').trim())
+    .map((g, gIdx) => ({
+      id: String(g.id || `grp-${Date.now()}-${gIdx}`),
+      name: String(g.name).trim(),
+      isRequired: Boolean(g.isRequired),
+      selectionType: (g.selectionType === 'multiple' ? 'multiple' : 'single') as 'single' | 'multiple',
+      active: g.active !== false,
+      options: Array.isArray(g.options)
+        ? g.options
+            .filter((o: any) => o && typeof o === 'object' && String(o.name || '').trim())
+            .map((o: any, oIdx: number) => ({
+              id: String(o.id || `opt-${Date.now()}-${gIdx}-${oIdx}`),
+              name: String(o.name).trim(),
+              priceModifier: Math.max(0, Number(o.priceModifier) || 0),
+            }))
+        : [],
+    }))
+    .filter((g) => g.options.length > 0);
+}
 
 export const saleProductsService = {
   /**
@@ -120,6 +143,7 @@ export const saleProductsService = {
           active: row.active ?? true,
           recipe: productRecipes,
           recipeComponents: productRecipes,
+          extraGroups: normalizeExtraGroups(row.extra_groups),
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -192,6 +216,8 @@ export const saleProductsService = {
       const rawMargin = Number(product.profitMargin) || 0;
       const clampedMargin = Math.max(-999.99, Math.min(999.99, Number(rawMargin.toFixed(2))));
 
+      const cleanExtraGroups = normalizeExtraGroups(product.extraGroups);
+
       const dbPayload: any = {
         code: product.code.trim(),
         name: product.name.trim(),
@@ -206,6 +232,7 @@ export const saleProductsService = {
         recipe_file_url: product.recipeFileUrl || null,
         recipe_file_name: product.recipeFileName || null,
         video_url: product.videoUrl || null,
+        extra_groups: cleanExtraGroups,
         active: product.active ?? true,
         updated_at: new Date().toISOString(),
       };
@@ -214,11 +241,31 @@ export const saleProductsService = {
         dbPayload.id = product.id;
       }
 
-      const { data: savedProd, error: saveErr } = await supabase
+      let { data: savedProd, error: saveErr } = await supabase
         .from('sale_products')
         .upsert(dbPayload)
         .select('*')
         .single();
+
+      // Fallback seguro si la columna extra_groups aún no fue migrada en Supabase
+      if (
+        saveErr &&
+        (saveErr.code === '42703' ||
+          saveErr.code === 'PGRST204' ||
+          (saveErr.message || '').includes('extra_groups'))
+      ) {
+        console.warn(
+          'Columna "extra_groups" no encontrada en public.sale_products. Ejecutá supabase/migrations_product_extras.sql en Supabase.'
+        );
+        const { extra_groups: _ignored, ...fallbackPayload } = dbPayload;
+        const retry = await supabase
+          .from('sale_products')
+          .upsert(fallbackPayload)
+          .select('*')
+          .single();
+        savedProd = retry.data;
+        saveErr = retry.error;
+      }
 
       if (saveErr) {
         console.error('Error al guardar producto de venta en Supabase:', saveErr);
@@ -359,6 +406,10 @@ export const saleProductsService = {
         active: savedProd.active ?? true,
         recipe: finalRecipes,
         recipeComponents: finalRecipes,
+        extraGroups:
+          savedProd.extra_groups !== undefined
+            ? normalizeExtraGroups(savedProd.extra_groups)
+            : cleanExtraGroups,
         createdAt: savedProd.created_at,
         updatedAt: savedProd.updated_at,
       };

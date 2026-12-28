@@ -1285,6 +1285,66 @@ export const SaleProductsView: React.FC = () => {
                       )}
                     </div>
                   )}
+
+                  {/* Extras & Acompañamientos configurados */}
+                  {detailProduct.extraGroups && detailProduct.extraGroups.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                      <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-500" />
+                        Extras & Acompañamientos ({detailProduct.extraGroups.length}{' '}
+                        {detailProduct.extraGroups.length === 1 ? 'grupo' : 'grupos'})
+                      </h4>
+                      <div className="space-y-2">
+                        {detailProduct.extraGroups.map((grp) => (
+                          <div
+                            key={grp.id}
+                            className="p-3 rounded-xl border border-amber-200/80 bg-amber-50/40 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-extrabold text-slate-900 text-xs">
+                                {grp.name}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
+                                {grp.selectionType === 'multiple'
+                                  ? 'Selección múltiple'
+                                  : 'Selección única'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  grp.isRequired
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {grp.isRequired ? 'Obligatorio' : 'Opcional'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {grp.options.map((opt) => (
+                                <span
+                                  key={opt.id}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-800"
+                                >
+                                  <span>{opt.name}</span>
+                                  <span
+                                    className={`text-[10px] font-extrabold ${
+                                      opt.priceModifier > 0
+                                        ? 'text-amber-700'
+                                        : 'text-emerald-700'
+                                    }`}
+                                  >
+                                    {opt.priceModifier > 0
+                                      ? `+$${opt.priceModifier.toLocaleString('es-AR')}`
+                                      : 'Sin cargo'}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Footer de Acciones del Modal */}

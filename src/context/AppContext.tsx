@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import { useCenters } from './CenterContext';
 import {
@@ -56,6 +56,7 @@ import {
   SaleProduct,
   ProductionProduct,
   Combo,
+  CenterRecipeSubstitution,
 } from '../types';
 import { configService } from '../services/configService';
 import { providersService } from '../services/providersService';
@@ -76,6 +77,12 @@ import { storageService } from '../services/storageService';
 import { purchaseOrdersService } from '../services/purchaseOrdersService';
 import { expensesService } from '../services/expensesService';
 import { kitchenService } from '../services/kitchenService';
+import { centerMastersService, AllMasterExtensionsSnapshot } from '../services/centerMastersService';
+import {
+  centerRecipeSubstitutionsService,
+  resolveEffectiveProductionForCenter,
+  resolveEffectiveSaleProductForCenter,
+} from '../services/centerRecipeSubstitutionsService';
 import {
   INITIAL_PROVIDERS,
   INITIAL_ITEMS,
@@ -172,6 +179,7 @@ interface AppContextType {
   hasPermission: (permission: keyof UserPermissions) => boolean;
   updateRolePermissions: (role: UserRole, newPerms: Partial<UserPermissions>) => void;
   providers: Provider[];
+  allProviders: Provider[];
   addProvider: (provider: Provider) => Promise<Provider | null>;
   updateProvider: (provider: Provider) => Promise<Provider | null>;
   deleteProvider: (providerId: string) => Promise<boolean>;
@@ -179,6 +187,15 @@ interface AppContextType {
   addOrUpdateClient: (client: Client) => Promise<void>;
   deleteClient: (clientId: string) => Promise<void>;
   items: Item[];
+  allItems: Item[];
+  allProductionProducts: ProductionProduct[];
+  allSaleProducts: SaleProduct[];
+  allCombos: Combo[];
+  masterExtensions: AllMasterExtensionsSnapshot;
+  refreshMasterExtensions: () => Promise<void>;
+  recipeSubstitutions: CenterRecipeSubstitution[];
+  recipeSubstitutionsMissingTable: boolean;
+  refreshRecipeSubstitutions: () => Promise<void>;
   deleteItem: (itemId: string) => void;
   providerItems: ProviderItemRelation[];
   orders: Order[];
@@ -399,7 +416,10 @@ interface AppContextType {
   // Items & Providers CRUD
   updateReceptionHours: (config: ReceptionHoursConfig) => void;
   addOrUpdateProvider: (provider: Provider) => Promise<Provider | null>;
-  addOrUpdateItem: (item: Item, providerRelations?: Partial<ProviderItemRelation>[]) => Promise<void>;
+  addOrUpdateItem: (
+    item: Item,
+    providerRelations?: Partial<ProviderItemRelation>[]
+  ) => Promise<{ ok: boolean; item?: Item; error?: string }>;
 
   // Reset
   resetToDefaults: () => void;
@@ -462,6 +482,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [providers, setProviders] = useState<Provider[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [items, setItems] = useState<Item[]>([]);
+  const [masterExtensions, setMasterExtensions] = useState<AllMasterExtensionsSnapshot>({
+    itemExtensions: [],
+    providerExtensions: [],
+    productionExtensions: [],
+    productOverrides: [],
+    missingTables: [],
+  });
+
+  const [recipeSubstitutions, setRecipeSubstitutions] = useState<CenterRecipeSubstitution[]>([]);
+  const [recipeSubstitutionsMissingTable, setRecipeSubstitutionsMissingTable] = useState(false);
+
+  const refreshMasterExtensions = useCallback(async () => {
+    const snap = await centerMastersService.getAllExtensions();
+    setMasterExtensions(snap);
+  }, []);
+
+  const refreshRecipeSubstitutions = useCallback(async () => {
+    const res = await centerRecipeSubstitutionsService.getAll();
+    setRecipeSubstitutions(res.data);
+    setRecipeSubstitutionsMissingTable(res.missingTable);
+  }, []);
   const [providerItems, setProviderItems] = useState<ProviderItemRelation[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [allStockCounts, setAllStockCounts] = useState<StockCount[]>([]);
@@ -590,7 +631,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           await offlineSyncService.flushQueue(activeCenterId || undefined, localSnap?.saleProducts || []);
         }
 
-        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders, fetchedClientDests, fetchedQuickNotes, fetchedKitchens] = await Promise.all([
+        const [cats, subcats, units, saleCats, saleSubc, provs, fetchedItems, fetchedRelations, fetchedClients, fetchedEmps, fetchedUsers, fetchedSaleOrders, fetchedMasterBoxes, fetchedOpBoxes, fetchedShifts, fetchedLines, fetchedMovements, fetchedCcMovements, fetchedReceipts, fetchedEmployeeConsumptions, fetchedAuditLogs, fetchedSaleProducts, fetchedProductionProducts, prodCats, prodSubc, prodUnits, prodWh, fetchedCombos, fetchedPurchaseOrders, fetchedClientDests, fetchedQuickNotes, fetchedKitchens, fetchedMasterExts, fetchedRecipeSubs] = await Promise.all([
           configService.getByType('category'),
           configService.getByType('subcategory'),
           configService.getByType('unit'),
@@ -623,6 +664,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           configService.getByType('client_destination'),
           configService.getByType('order_quick_note'),
           configService.getByType('kitchen'),
+          centerMastersService.getAllExtensions(),
+          centerRecipeSubstitutionsService.getAll(),
         ]);
         setItemCategories(cats);
         setItemSubcategories(subcats);
@@ -725,6 +768,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         setProviders(provs);
         setItems(fetchedItems);
+        setMasterExtensions(fetchedMasterExts);
+        setRecipeSubstitutions(fetchedRecipeSubs.data);
+        setRecipeSubstitutionsMissingTable(fetchedRecipeSubs.missingTable);
         setProviderItems(fetchedRelations);
         setClients(scopedClients);
         setEmployees(scopedEmployees);
@@ -4750,9 +4796,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return null;
   };
 
-  const addOrUpdateItem = async (item: Item, providerRelations?: Partial<ProviderItemRelation>[]) => {
-    const savedItem = await itemsService.save(item);
-    if (!savedItem) return;
+  const addOrUpdateItem = async (
+    item: Item,
+    providerRelations?: Partial<ProviderItemRelation>[]
+  ): Promise<{ ok: boolean; item?: Item; error?: string }> => {
+    const { item: savedItem, error: saveError } = await itemsService.saveDetailed(item);
+    if (!savedItem) {
+      return {
+        ok: false,
+        error: saveError || 'No se pudo guardar el insumo en la base de datos.',
+      };
+    }
 
     const existingItem = items.find((i) => i.id === item.id || i.id === savedItem.id);
     if (existingItem && existingItem.currentPrice !== savedItem.currentPrice) {
@@ -4911,6 +4965,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
 
     logAudit('Guardar Insumo', 'conteo', savedItem.id, savedItem.name);
+    return { ok: true, item: savedItem };
   };
 
   const resetToDefaults = () => {
@@ -4925,6 +4980,158 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setAuditLogs(INITIAL_AUDIT_LOGS);
     localStorage.removeItem(LOCAL_STORAGE_KEY);
   };
+
+  // ------------------------------------------------------------------
+  // FILTRADO OPERATIVO DE MAESTROS POR EXTENSIÓN DE LA CONCESIÓN ACTIVA
+  // (En modo consolidado 'ALL' o sin filas de extensión para una entidad, se mantiene visible)
+  // ------------------------------------------------------------------
+  const isSpecificActiveCenter = Boolean(activeCenterId && activeCenterId !== 'ALL');
+
+  const scopedItems = useMemo(() => {
+    if (!isSpecificActiveCenter || masterExtensions.itemExtensions.length === 0) return items;
+    const byItemForCenter = new Map<string, (typeof masterExtensions.itemExtensions)[number]>();
+    const itemsWithAnyExt = new Set<string>();
+    masterExtensions.itemExtensions.forEach((e) => {
+      itemsWithAnyExt.add(e.itemId);
+      if (e.centerId === activeCenterId) byItemForCenter.set(e.itemId, e);
+    });
+    return items
+      .filter((it) => {
+        const ext = byItemForCenter.get(it.id);
+        if (ext) return ext.isExtended !== false;
+        return !itemsWithAnyExt.has(it.id);
+      })
+      .map((it) => {
+        const ext = byItemForCenter.get(it.id);
+        if (!ext) return it;
+        return {
+          ...it,
+          currentStock: ext.currentStock,
+          minStock: ext.minStock,
+          maxStock: ext.maxStock != null ? ext.maxStock : it.maxStock,
+          location: ext.location ? ext.location : it.location,
+        };
+      });
+  }, [items, activeCenterId, isSpecificActiveCenter, masterExtensions.itemExtensions]);
+
+  const scopedProviders = useMemo(() => {
+    if (!isSpecificActiveCenter || masterExtensions.providerExtensions.length === 0) {
+      return providers;
+    }
+    const byProvForCenter = new Map<string, (typeof masterExtensions.providerExtensions)[number]>();
+    const provsWithAnyExt = new Set<string>();
+    masterExtensions.providerExtensions.forEach((e) => {
+      provsWithAnyExt.add(e.providerId);
+      if (e.centerId === activeCenterId) byProvForCenter.set(e.providerId, e);
+    });
+    return providers.filter((p) => {
+      const ext = byProvForCenter.get(p.id);
+      if (ext) return ext.isExtended !== false;
+      return !provsWithAnyExt.has(p.id);
+    });
+  }, [providers, activeCenterId, isSpecificActiveCenter, masterExtensions.providerExtensions]);
+
+  const allItemsById = useMemo(() => {
+    const map = new Map<string, Item>();
+    items.forEach((it) => map.set(it.id, it));
+    return map;
+  }, [items]);
+
+  const scopedProductionProducts = useMemo(() => {
+    let baseList = productionProducts;
+    if (isSpecificActiveCenter && masterExtensions.productionExtensions.length > 0) {
+      const byProdForCenter = new Map<string, (typeof masterExtensions.productionExtensions)[number]>();
+      const prodsWithAnyExt = new Set<string>();
+      masterExtensions.productionExtensions.forEach((e) => {
+        prodsWithAnyExt.add(e.productionId);
+        if (e.centerId === activeCenterId) byProdForCenter.set(e.productionId, e);
+      });
+      baseList = productionProducts.filter((pr) => {
+        const ext = byProdForCenter.get(pr.id);
+        if (ext) return ext.isExtended !== false;
+        return !prodsWithAnyExt.has(pr.id);
+      });
+    }
+
+    if (!isSpecificActiveCenter || !activeCenterId || recipeSubstitutions.length === 0) {
+      return baseList;
+    }
+
+    return baseList.map((pr) =>
+      resolveEffectiveProductionForCenter(pr, activeCenterId, recipeSubstitutions, allItemsById)
+    );
+  }, [
+    productionProducts,
+    activeCenterId,
+    isSpecificActiveCenter,
+    masterExtensions.productionExtensions,
+    recipeSubstitutions,
+    allItemsById,
+  ]);
+
+  const scopedSaleProducts = useMemo(() => {
+    let baseList = saleProducts;
+    if (isSpecificActiveCenter && masterExtensions.productOverrides.length > 0) {
+      const bySaleForCenter = new Map<string, (typeof masterExtensions.productOverrides)[number]>();
+      const salesWithAnyExt = new Set<string>();
+      masterExtensions.productOverrides.forEach((o) => {
+        if (o.itemType !== 'sale_product') return;
+        salesWithAnyExt.add(o.productId);
+        if (o.centerId === activeCenterId) bySaleForCenter.set(o.productId, o);
+      });
+      if (salesWithAnyExt.size > 0) {
+        baseList = saleProducts.filter((sp) => {
+          const ov = bySaleForCenter.get(sp.id);
+          if (ov) return ov.isExtended !== false;
+          return !salesWithAnyExt.has(sp.id);
+        });
+      }
+    }
+
+    if (!isSpecificActiveCenter || !activeCenterId || recipeSubstitutions.length === 0) {
+      return baseList;
+    }
+
+    const effProdById = new Map<string, ProductionProduct>();
+    scopedProductionProducts.forEach((pr) => effProdById.set(pr.id, pr));
+
+    return baseList.map((sp) =>
+      resolveEffectiveSaleProductForCenter(
+        sp,
+        activeCenterId,
+        recipeSubstitutions,
+        allItemsById,
+        effProdById
+      )
+    );
+  }, [
+    saleProducts,
+    activeCenterId,
+    isSpecificActiveCenter,
+    masterExtensions.productOverrides,
+    recipeSubstitutions,
+    allItemsById,
+    scopedProductionProducts,
+  ]);
+
+  const scopedCombos = useMemo(() => {
+    if (!isSpecificActiveCenter || masterExtensions.productOverrides.length === 0) {
+      return combos;
+    }
+    const byComboForCenter = new Map<string, (typeof masterExtensions.productOverrides)[number]>();
+    const combosWithAnyExt = new Set<string>();
+    masterExtensions.productOverrides.forEach((o) => {
+      if (o.itemType !== 'combo') return;
+      combosWithAnyExt.add(o.productId);
+      if (o.centerId === activeCenterId) byComboForCenter.set(o.productId, o);
+    });
+    if (combosWithAnyExt.size === 0) return combos;
+    return combos.filter((cb) => {
+      const ov = byComboForCenter.get(cb.id);
+      if (ov) return ov.isExtended !== false;
+      return !combosWithAnyExt.has(cb.id);
+    });
+  }, [combos, activeCenterId, isSpecificActiveCenter, masterExtensions.productOverrides]);
 
   return (
     <AppContext.Provider
@@ -4941,11 +5148,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         rolePermissions,
         hasPermission,
         updateRolePermissions,
-        providers,
+        providers: scopedProviders,
+        allProviders: providers,
         addProvider,
         updateProvider,
         deleteProvider,
-        items,
+        items: scopedItems,
+        allItems: items,
+        allProductionProducts: productionProducts,
+        allSaleProducts: saleProducts,
+        allCombos: combos,
+        masterExtensions,
+        refreshMasterExtensions,
+        recipeSubstitutions,
+        recipeSubstitutionsMissingTable,
+        refreshRecipeSubstitutions,
         deleteItem,
         providerItems,
         orders,
@@ -5034,8 +5251,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteOptionFromGroup,
         toggleOptionGroupActive,
         toggleGroupSelectionType,
-        saleProducts,
-        productionProducts,
+        saleProducts: scopedSaleProducts,
+        productionProducts: scopedProductionProducts,
         addOrUpdateSaleProduct,
         deleteSaleProduct,
         toggleSaleProductActive,
@@ -5044,7 +5261,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteProductionProduct,
         toggleProductionProductActive,
         duplicateProductionProduct,
-        combos,
+        combos: scopedCombos,
         addOrUpdateCombo,
         deleteCombo,
         toggleComboActive,

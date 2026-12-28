@@ -4,6 +4,13 @@ import { useCenters } from '../context/CenterContext';
 import { Client, AppUser, Category, Warehouse, UserRole, UserProfile, GranularRole, ModuleActionLevel, ModuleAccessMatrix, CurrentAccountMovement, Provider, ProviderPurchase } from '../types';
 import { DEFAULT_RUBROS } from '../data/initialData';
 import { providersService } from '../services/providersService';
+import { centerMastersService } from '../services/centerMastersService';
+import { isCasaCentralCenter } from '../lib/centerScope';
+import {
+  MasterReplicationPicker,
+  ReplicationSelection,
+  resolveReplicationCenterIds,
+} from './centers/MasterReplicationPicker';
 import { Button } from './ui/Button';
 import { FormField, TextInput, SelectInput, SelectWithInlineAdd } from './ui/Form';
 import { SearchableSelect } from './ui/SearchableSelect';
@@ -62,12 +69,14 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
   onOpenNewProvider,
   initialSubView,
 }) => {
-  const { allCenters, activeCenterId } = useCenters();
+  const { allCenters, activeCenterId, defaultCenterId } = useCenters();
   const {
     providers,
+    allProviders,
     addProvider,
     updateProvider,
     deleteProvider,
+    refreshMasterExtensions,
     items,
     userRole,
     users,
@@ -524,7 +533,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
         isNew: true,
         data: {
           id: 'prov-' + Date.now(),
-          code: providersService.generateNextCode(providers),
+          code: providersService.generateNextCode(allProviders),
           name: '',
           commercialName: '',
           phone: '',
@@ -535,6 +544,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
           cuit: '',
           active: true,
           notes: '',
+          replication: { mode: 'current', customCenterIds: [] } as ReplicationSelection,
         },
       });
     }
@@ -550,7 +560,7 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
     const cleanName = providerData.name.trim();
 
     // Validaciones 8: No se permite duplicar proveedores con el mismo nombre
-    const isDuplicate = providers.some(
+    const isDuplicate = allProviders.some(
       (p) => p.id !== providerData.id && p.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
     if (isDuplicate) {
@@ -559,15 +569,15 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
     }
 
     const existingProvider = !isNew
-      ? providers.find((p) => p.id === providerData.id)
+      ? allProviders.find((p) => p.id === providerData.id)
       : undefined;
 
     const formattedProvider: Provider = {
       ...(existingProvider || {}),
       id: providerData.id,
       code: isNew
-        ? providersService.generateNextCode(providers)
-        : (providerData.code || existingProvider?.code || providersService.generateNextCode(providers)),
+        ? providersService.generateNextCode(allProviders)
+        : (providerData.code || existingProvider?.code || providersService.generateNextCode(allProviders)),
       name: cleanName,
       commercialName: providerData.commercialName?.trim() || cleanName,
       phone: providerData.phone?.trim() || '',
@@ -590,6 +600,23 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
         if (isNew) {
           const saved = await addProvider(formattedProvider);
           if (saved) {
+            const replicationSel: ReplicationSelection = providerData.replication || {
+              mode: 'current',
+              customCenterIds: [],
+            };
+            const targetCenterIds = resolveReplicationCenterIds(
+              replicationSel,
+              activeCenterId,
+              defaultCenterId,
+              allCenters
+            );
+            await centerMastersService.applyInitialExtension({
+              entityType: 'providers',
+              entityId: saved.id,
+              allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+              targetCenterIds,
+            });
+            await refreshMasterExtensions();
             showToast(`Proveedor "${saved.name}" registrado con éxito.`, 'success');
             setFormModal(null);
           } else {
@@ -1733,7 +1760,10 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                       <Building className="w-6 h-6" />
                     </div>
                     <span className="bg-rose-100 text-[#c53057] text-xs font-bold px-2.5 py-1 rounded-full">
-                      {allCenters.length} {allCenters.length === 1 ? 'Concesión' : 'Concesiones'}
+                      {(() => {
+                        const count = allCenters.filter((c) => !isCasaCentralCenter(c)).length;
+                        return `${count} ${count === 1 ? 'Concesión' : 'Concesiones'}`;
+                      })()}
                     </span>
                   </div>
                   <div>
@@ -3474,6 +3504,22 @@ export const MaestrosView: React.FC<MaestrosViewProps> = ({
                     className="w-full text-xs p-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none"
                   />
                 </FormField>
+
+                {formModal.isNew && (
+                  <MasterReplicationPicker
+                    entityLabel="proveedor"
+                    allCenters={allCenters}
+                    activeCenterId={activeCenterId}
+                    defaultCenterId={defaultCenterId}
+                    value={formModal.data.replication || { mode: 'current', customCenterIds: [] }}
+                    onChange={(next) =>
+                      setFormModal({
+                        ...formModal,
+                        data: { ...formModal.data, replication: next },
+                      })
+                    }
+                  />
+                )}
 
                 <div className="flex items-center justify-between pt-4 border-t border-slate-100 gap-3">
                   {!formModal.isNew ? (

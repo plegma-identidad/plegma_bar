@@ -4,7 +4,6 @@ import {
   MapPin,
   Plus,
   Pencil,
-  Trash2,
   Check,
   X,
   Loader2,
@@ -15,7 +14,7 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
-  Tag,
+  Layers,
   FileText,
   Copy,
 } from 'lucide-react';
@@ -24,13 +23,23 @@ import { useAuth } from '../../context/AuthContext';
 import { useCenters } from '../../context/CenterContext';
 import { centersService } from '../../services/centersService';
 import { centerPricingService } from '../../services/centerPricingService';
-import { CenterPricingComparisonTab } from './CenterPricingComparisonTab';
+import { centerMastersService } from '../../services/centerMastersService';
+import { isCasaCentralCenter } from '../../lib/centerScope';
+import { MasterExtensionBoard } from './MasterExtensionBoard';
 import { Center, ConcessionType } from '../../types';
 
 const PAGE_SIZE = 10;
 
 export const CentersManagementView: React.FC = () => {
-  const { showToast, saleProducts, combos } = useApp();
+  const {
+    showToast,
+    allItems,
+    allProviders,
+    allProductionProducts,
+    allSaleProducts,
+    allCombos,
+    refreshMasterExtensions,
+  } = useApp();
   const { appUser, canEditModule } = useAuth();
   const { organization, allCenters, activeCenterId, selectCenter, refreshCenters } = useCenters();
 
@@ -47,6 +56,8 @@ export const CentersManagementView: React.FC = () => {
     email: '',
   });
   const [savingOrg, setSavingOrg] = useState(false);
+  const [isEditingOrg, setIsEditingOrg] = useState(false);
+  const [togglingCenterId, setTogglingCenterId] = useState<string | null>(null);
 
   // Filtro buscador + paginado de tabla de concesiones
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,9 +124,15 @@ export const CentersManagementView: React.FC = () => {
     setCurrentPage(1);
   }, [searchQuery, statusFilter]);
 
+  // Solo concesiones reales: excluir Casa Central (se visualiza y edita en 1. Razón Social Madre)
+  const concessionCenters = useMemo(
+    () => allCenters.filter((c) => !isCasaCentralCenter(c)),
+    [allCenters]
+  );
+
   const filteredCenters = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allCenters.filter((c) => {
+    return concessionCenters.filter((c) => {
       if (statusFilter === 'active' && !c.active) return false;
       if (statusFilter === 'inactive' && c.active) return false;
       if (!q) return true;
@@ -127,7 +144,7 @@ export const CentersManagementView: React.FC = () => {
         (c.phone || '').toLowerCase().includes(q)
       );
     });
-  }, [allCenters, searchQuery, statusFilter]);
+  }, [concessionCenters, searchQuery, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCenters.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -152,14 +169,39 @@ export const CentersManagementView: React.FC = () => {
         return;
       }
       await refreshCenters();
+      setIsEditingOrg(false);
       showToast('Datos de la Razón Social actualizados.', 'success');
     } finally {
       setSavingOrg(false);
     }
   };
 
+  const handleCancelEditOrg = () => {
+    if (organization) {
+      setOrgForm({
+        legalName: organization.legalName || '',
+        tradeName: organization.tradeName || '',
+        cuit: organization.cuit || '',
+        address: organization.address || '',
+        phone: organization.phone || '',
+        email: organization.email || '',
+      });
+    }
+    setIsEditingOrg(false);
+  };
+
   const suggestNextCode = () => {
-    const nextNum = allCenters.length + 1;
+    let maxNum = 0;
+    allCenters.forEach((c) => {
+      const match = (c.code || '').trim().toUpperCase().match(/^CON-(\d+)$/);
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!Number.isNaN(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    });
+    const nextNum = Math.max(allCenters.length + 1, maxNum + 1);
     return `CON-${String(nextNum).padStart(2, '0')}`;
   };
 
@@ -175,7 +217,7 @@ export const CentersManagementView: React.FC = () => {
       address: center?.address || '',
       phone: center?.phone || '',
       managerName: center?.managerName || '',
-      isDefault: center?.isDefault ?? allCenters.length === 0,
+      isDefault: center?.isDefault ?? concessionCenters.length === 0,
       active: center?.active ?? true,
       concessionType: center?.concessionType || 'Propia',
       royaltyPercent: String(center?.royaltyPercent ?? 0),
@@ -198,6 +240,13 @@ export const CentersManagementView: React.FC = () => {
     }
     if (!centerModal.code.trim() || !centerModal.name.trim()) {
       showToast('Código y nombre de la concesión son obligatorios.', 'warning');
+      return;
+    }
+    if (isCasaCentralCenter({ name: centerModal.name })) {
+      showToast(
+        'Casa Central se administra desde "1. Razón Social Madre" y no debe agregarse como concesión.',
+        'warning'
+      );
       return;
     }
 
@@ -247,13 +296,46 @@ export const CentersManagementView: React.FC = () => {
       return;
     }
 
-    // Al crear una concesión nueva, copiar automáticamente precios y disponibilidad desde Casa Madre
+    // Al crear una concesión nueva, replicar inicialmente todo el universo maestro de Casa Central
     if (isNewCenter) {
-      await centerPricingService
-        .copyFromHouseToCenter(res.data.id, saleProducts || [], combos || [], {
-          overwriteExisting: false,
+      const currentSnapshot = await centerMastersService.getAllExtensions().catch(() => ({
+        itemExtensions: [],
+        providerExtensions: [],
+        productionExtensions: [],
+        productOverrides: [],
+        missingTables: [],
+      }));
+      const houseCenter = allCenters.find((c) => isCasaCentralCenter(c));
+      const cloneRes = await centerMastersService
+        .cloneOrExtendMasters({
+          sourceCenterId: houseCenter?.id || 'HOUSE',
+          targetCenterIds: [res.data.id],
+          includeItems: true,
+          includeProviders: true,
+          includeProductions: true,
+          includeCatalog: true,
+          includeDependencies: true,
+          policy: 'missing_only',
+          universe: {
+            items: allItems || [],
+            providers: allProviders || [],
+            productions: allProductionProducts || [],
+            saleProducts: allSaleProducts || [],
+            combos: allCombos || [],
+          },
+          snapshot: currentSnapshot,
         })
-        .catch(() => {});
+        .catch(() => null);
+
+      // Respaldo para Carta/Combos si migrations_extension_maestros.sql aún no fue ejecutado
+      if (!cloneRes || !cloneRes.success) {
+        await centerPricingService
+          .copyFromHouseToCenter(res.data.id, allSaleProducts || [], allCombos || [], {
+            overwriteExisting: false,
+          })
+          .catch(() => {});
+      }
+      await refreshMasterExtensions();
     }
 
     setCenterModal((prev) => ({ ...prev, isOpen: false, saving: false }));
@@ -261,27 +343,66 @@ export const CentersManagementView: React.FC = () => {
     showToast(
       centerModal.id
         ? `Concesión "${res.data.name}" actualizada.`
-        : `Concesión "${res.data.name}" creada con precios y datos iniciales de Casa Central.`,
+        : `Concesión "${res.data.name}" creada con réplica inicial de maestros de Casa Central. Podés ajustarlos desde "Gestor de Maestros & Extensión".`,
       'success'
     );
   };
 
-  const handleDeleteCenter = async (center: Center) => {
-    if (allCenters.length <= 1) {
-      showToast('Debe existir al menos una concesión activa en el sistema.', 'warning');
-      return;
-    }
-    if (!window.confirm(`¿Confirmás eliminar la concesión "${center.name}" (${center.code})?`)) {
+  const handleToggleCenterActive = async (center: Center) => {
+    if (!canManage || togglingCenterId === center.id) return;
+    const nextActive = !center.active;
+
+    if (!nextActive && allCenters.filter((c) => c.active).length <= 1) {
+      showToast('Debe quedar al menos un centro activo en el sistema.', 'warning');
       return;
     }
 
-    const res = await centersService.deleteCenter(center.id);
-    if (!res.success) {
-      showToast(res.error || 'No se pudo eliminar la concesión.', 'danger');
-      return;
+    setTogglingCenterId(center.id);
+    try {
+      const res = await centersService.saveCenter({
+        id: center.id,
+        organizationId: center.organizationId,
+        code: center.code,
+        name: center.name,
+        address: center.address,
+        phone: center.phone,
+        managerName: center.managerName,
+        isDefault: center.isDefault,
+        active: nextActive,
+        concessionType: center.concessionType,
+        royaltyPercent: center.royaltyPercent,
+        inheritsFiscalFromOrg: center.inheritsFiscalFromOrg,
+        fiscalLegalName: center.fiscalLegalName,
+        fiscalTradeName: center.fiscalTradeName,
+        fiscalCuit: center.fiscalCuit,
+        fiscalTaxCondition: center.fiscalTaxCondition,
+        fiscalPosNumber: center.fiscalPosNumber,
+        fiscalAddress: center.fiscalAddress,
+      });
+
+      if (res.error || !res.data) {
+        showToast(res.error || 'No se pudo cambiar el estado de la concesión.', 'danger');
+        return;
+      }
+
+      // Si se bloqueó la concesión actualmente seleccionada en sesión, cambiar a otro centro activo
+      if (!nextActive && activeCenterId === center.id) {
+        const fallback = allCenters.find((c) => c.active && c.id !== center.id);
+        if (fallback) {
+          selectCenter(fallback.id);
+        }
+      }
+
+      await refreshCenters();
+      showToast(
+        nextActive
+          ? `Concesión "${center.name}" activada.`
+          : `Concesión "${center.name}" bloqueada (inactiva).`,
+        nextActive ? 'success' : 'info'
+      );
+    } finally {
+      setTogglingCenterId(null);
     }
-    await refreshCenters();
-    showToast(`Concesión "${center.name}" eliminada.`, 'info');
   };
 
   return (
@@ -336,27 +457,37 @@ export const CentersManagementView: React.FC = () => {
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <Tag className="w-4 h-4" />
-          <span>Precios & Disponibilidad (Comparativo)</span>
+          <Layers className="w-4 h-4" />
+          <span>Gestor de Maestros & Extensión</span>
         </button>
       </div>
 
       {activeSubTab === 'precios' ? (
-        <CenterPricingComparisonTab canManage={canManage} />
+        <MasterExtensionBoard canManage={canManage} />
       ) : (
         <>
 
       {/* 1. Razón Social Madre */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider">
               1. Razón Social Madre
             </h3>
             <p className="text-xs text-slate-500">
-              Entidad matriz que agrupa todas las concesiones y comparte los catálogos maestros.
+              Entidad matriz que agrupa todas las concesiones y sus datos fiscales base.
             </p>
           </div>
+          {canManage && !isEditingOrg && (
+            <button
+              type="button"
+              onClick={() => setIsEditingOrg(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold shadow-2xs transition cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <Pencil className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Editar Razón Social</span>
+            </button>
+          )}
         </div>
 
         <form onSubmit={handleSaveOrganization} className="space-y-4">
@@ -369,10 +500,10 @@ export const CentersManagementView: React.FC = () => {
                 type="text"
                 value={orgForm.legalName}
                 onChange={(e) => setOrgForm((p) => ({ ...p, legalName: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="Ej: PLEGMA Gastronomía S.A."
                 required
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
 
@@ -384,9 +515,9 @@ export const CentersManagementView: React.FC = () => {
                 type="text"
                 value={orgForm.tradeName}
                 onChange={(e) => setOrgForm((p) => ({ ...p, tradeName: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="Ej: PLEGMA"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
 
@@ -398,9 +529,9 @@ export const CentersManagementView: React.FC = () => {
                 type="text"
                 value={orgForm.cuit}
                 onChange={(e) => setOrgForm((p) => ({ ...p, cuit: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="30-00000000-0"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
 
@@ -412,9 +543,9 @@ export const CentersManagementView: React.FC = () => {
                 type="text"
                 value={orgForm.address}
                 onChange={(e) => setOrgForm((p) => ({ ...p, address: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="Dirección principal"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
 
@@ -426,9 +557,9 @@ export const CentersManagementView: React.FC = () => {
                 type="text"
                 value={orgForm.phone}
                 onChange={(e) => setOrgForm((p) => ({ ...p, phone: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="Teléfono de contacto"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
 
@@ -440,15 +571,24 @@ export const CentersManagementView: React.FC = () => {
                 type="email"
                 value={orgForm.email}
                 onChange={(e) => setOrgForm((p) => ({ ...p, email: e.target.value }))}
-                disabled={!canManage}
+                disabled={!canManage || !isEditingOrg}
                 placeholder="administracion@plegma.com"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 focus:outline-none focus:border-[#e84b73]"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm disabled:bg-slate-50 disabled:text-slate-700 disabled:border-slate-200 focus:outline-none focus:border-[#e84b73]"
               />
             </div>
           </div>
 
-          {canManage && (
-            <div className="flex justify-end pt-1">
+          {canManage && isEditingOrg && (
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCancelEditOrg}
+                disabled={savingOrg}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold disabled:opacity-60 transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancelar</span>
+              </button>
               <button
                 type="submit"
                 disabled={savingOrg}
@@ -459,7 +599,7 @@ export const CentersManagementView: React.FC = () => {
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                <span>Guardar Razón Social</span>
+                <span>Guardar Cambios</span>
               </button>
             </div>
           )}
@@ -487,7 +627,7 @@ export const CentersManagementView: React.FC = () => {
             >
               <option value="all">Todas</option>
               <option value="active">Activas</option>
-              <option value="inactive">Inactivas</option>
+              <option value="inactive">Bloqueadas</option>
             </select>
 
             <div className="relative flex-1 sm:w-64">
@@ -631,15 +771,53 @@ export const CentersManagementView: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                            center.active
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-slate-100 text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          {center.active ? 'Activa' : 'Inactiva'}
-                        </span>
+                        {canManage ? (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={center.active}
+                              aria-label={`${center.active ? 'Bloquear' : 'Activar'} concesión ${center.name}`}
+                              disabled={togglingCenterId === center.id}
+                              onClick={() => handleToggleCenterActive(center)}
+                              title={
+                                center.active
+                                  ? 'Activa — clic para bloquear/inactivar'
+                                  : 'Bloqueada — clic para activar'
+                              }
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e84b73] focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer ${
+                                center.active ? 'bg-emerald-500' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                                  center.active ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                            <span
+                              className={`text-[11px] font-bold ${
+                                center.active ? 'text-emerald-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {togglingCenterId === center.id
+                                ? 'Guardando...'
+                                : center.active
+                                ? 'Activa'
+                                : 'Bloqueada'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                              center.active
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {center.active ? 'Activa' : 'Bloqueada'}
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -670,19 +848,11 @@ export const CentersManagementView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => openCenterModal(center)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 border border-transparent hover:border-indigo-200 text-[11px] font-bold transition cursor-pointer"
                               title="Editar concesión"
                             >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCenter(center)}
-                              disabled={allCenters.length <= 1}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition cursor-pointer"
-                              title="Eliminar concesión"
-                            >
-                              <Trash2 className="w-4 h-4" />
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Editar</span>
                             </button>
                           </div>
                         </td>

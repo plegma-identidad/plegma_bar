@@ -260,16 +260,6 @@ function MainLayout() {
           </div>
         )}
 
-        {/* Banner Catálogo Compartido en módulos globales */}
-        {!isConsolidatedView && activeModuleCenterScope === 'global' && accessibleCenters.length > 1 && (
-          <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-medium">
-            <Globe className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>Catálogo compartido (Razón Social):</strong> los cambios que realices en esta pantalla aplican a todas las concesiones.
-            </span>
-          </div>
-        )}
-
         {/* Banner Solo Lectura cuando el permiso efectivo de la vista es 'view' */}
         {activeModuleLevel === 'view' && (
           <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">

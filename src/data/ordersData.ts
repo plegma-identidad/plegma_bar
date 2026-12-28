@@ -11,6 +11,7 @@ export interface SaleProductCatalogItem {
   availableSides?: string[];
   isConfigurable?: boolean;
   optionGroupIds?: string[];
+  extraGroups?: ProductOptionGroup[];
   imageUrl?: string;
 }
 

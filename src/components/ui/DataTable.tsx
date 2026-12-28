@@ -156,8 +156,13 @@ export function StandardDataTable<T>({
 
       {/* Table Container */}
       <div
+        tabIndex={maxBodyHeight ? 0 : undefined}
+        role={maxBodyHeight ? 'region' : undefined}
+        aria-label={maxBodyHeight ? (title || 'Tabla de datos desplazable') : undefined}
         className={`w-full max-w-full ${
-          maxBodyHeight ? 'overflow-auto' : 'overflow-x-auto touch-pan-x'
+          maxBodyHeight
+            ? 'overflow-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60'
+            : 'overflow-x-auto touch-pan-x'
         } ${hideScrollbar ? 'no-scrollbar' : ''}`}
         style={maxBodyHeight ? { maxHeight: maxBodyHeight } : undefined}
       >

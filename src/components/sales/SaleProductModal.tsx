@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { SaleProduct, SaleProductType, RecipeComponent, RecipeComponentType, Item, ProductionProduct } from '../../types';
+import { useCenters } from '../../context/CenterContext';
+import { centerMastersService } from '../../services/centerMastersService';
+import {
+  MasterReplicationPicker,
+  ReplicationSelection,
+  resolveReplicationCenterIds,
+} from '../centers/MasterReplicationPicker';
+import { SaleProduct, SaleProductType, RecipeComponent, RecipeComponentType, Item, ProductionProduct, ProductOptionGroup } from '../../types';
+import { ProductExtrasEditor } from './ProductExtrasEditor';
 import { itemsService } from '../../services/itemsService';
 import { saleProductsService } from '../../services/saleProductsService';
 import { Button } from '../ui/Button';
@@ -120,7 +128,14 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
     kitchens,
     setKitchens,
     showToast,
+    refreshMasterExtensions,
   } = useApp();
+  const { allCenters, activeCenterId, defaultCenterId } = useCenters();
+
+  const [replication, setReplication] = useState<ReplicationSelection>({
+    mode: 'current',
+    customCenterIds: [],
+  });
 
   // Modal de configuración de Categorías / Subcategorías / Cocinas
   const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | 'kitchen' | null>(null);
@@ -162,6 +177,9 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
 
   // Fabricación (Receta / Escandallo)
   const [recipeComponents, setRecipeComponents] = useState<RecipeComponent[]>([]);
+
+  // Extras & Acompañamientos del producto (con o sin costo adicional)
+  const [extraGroups, setExtraGroups] = useState<ProductOptionGroup[]>([]);
 
   // Estados para edición en línea de un componente existente en la receta
   const [editingCompId, setEditingCompId] = useState<string | null>(null);
@@ -241,6 +259,12 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
       setLinkedItemId(productToEdit.linkedItemId || '');
       const existingRecipe = productToEdit.recipe || productToEdit.recipeComponents || [];
       setRecipeComponents([...existingRecipe]);
+      setExtraGroups(
+        (productToEdit.extraGroups || []).map((g) => ({
+          ...g,
+          options: (g.options || []).map((o) => ({ ...o })),
+        }))
+      );
 
       // Auto-recuperación de seguridad: Si falta receta, video o foto, revisar si ya existen en Storage
       if (productToEdit.code && (!productToEdit.recipeFileUrl || !productToEdit.videoUrl || !productToEdit.imageUrl)) {
@@ -276,6 +300,7 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
       setActive(true);
       setLinkedItemId('');
       setRecipeComponents([]);
+      setExtraGroups([]);
     }
     setEditingCompId(null);
     setFormError('');
@@ -865,10 +890,43 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
       active,
       recipe: isFab ? recipeComponents : [],
       recipeComponents: isFab ? recipeComponents : [],
+      extraGroups: extraGroups
+        .map((g) => ({
+          ...g,
+          name: g.name.trim(),
+          options: (g.options || [])
+            .filter((o) => o.name.trim())
+            .map((o) => ({
+              ...o,
+              name: o.name.trim(),
+              priceModifier: Math.max(0, Number(o.priceModifier) || 0),
+            })),
+        }))
+        .filter((g) => g.name && g.options.length > 0),
     };
 
     const res = await addOrUpdateSaleProduct(payload);
     if (res.success) {
+      if (!productToEdit && res.product?.id) {
+        const targetCenterIds = resolveReplicationCenterIds(
+          replication,
+          activeCenterId,
+          defaultCenterId,
+          allCenters
+        );
+        await centerMastersService.applyInitialExtension({
+          entityType: 'catalog',
+          catalogItemType: 'sale_product',
+          entityId: res.product.id,
+          allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+          targetCenterIds,
+          catalogDefaults: {
+            sellingPrice: priceNum,
+            active,
+          },
+        });
+        await refreshMasterExtensions();
+      }
       showToast(res.message, 'success');
       onClose();
     } else {
@@ -1842,6 +1900,20 @@ export const SaleProductModal: React.FC<SaleProductModalProps> = ({
                 <strong>Reventa:</strong> No aplica receta paso a paso ni video de preparación. El producto se vende en el mismo estado en que se adquiere.
               </span>
             </div>
+          )}
+
+          {/* Sección Extras & Acompañamientos (con o sin costo adicional) */}
+          <ProductExtrasEditor groups={extraGroups} onChange={setExtraGroups} />
+
+          {!productToEdit && (
+            <MasterReplicationPicker
+              entityLabel="producto de carta"
+              allCenters={allCenters}
+              activeCenterId={activeCenterId}
+              defaultCenterId={defaultCenterId}
+              value={replication}
+              onChange={setReplication}
+            />
           )}
         </form>
 

@@ -5,6 +5,20 @@ export interface CenterScopeState {
   isConsolidated: boolean;
 }
 
+/**
+ * Identifica el registro técnico de Casa Central / Casa Madre, que se administra
+ * desde la sección "Razón Social Madre" y no debe listarse como concesión.
+ */
+export function isCasaCentralCenter(center?: { name?: string | null } | null): boolean {
+  if (!center?.name) return false;
+  const normalized = center.name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  return normalized === 'casa central' || normalized === 'casa madre';
+}
+
 let currentScope: CenterScopeState = {
   activeCenterId: null,
   defaultCenterId: null,

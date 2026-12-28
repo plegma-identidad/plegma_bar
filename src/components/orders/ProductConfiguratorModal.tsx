@@ -51,10 +51,15 @@ export const ProductConfiguratorModal: React.FC<ProductConfiguratorModalProps> =
 
   // Handle Option Selection
   const handleSelectOption = (group: ProductOptionGroup, optionId: string) => {
+    const current = selections[group.id] || [];
     if (group.selectionType === 'single') {
-      setSelections({ ...selections, [group.id]: [optionId] });
+      // Si el grupo es opcional y se vuelve a tocar la misma opción, permitir desmarcarla
+      if (!group.isRequired && current.includes(optionId)) {
+        setSelections({ ...selections, [group.id]: [] });
+      } else {
+        setSelections({ ...selections, [group.id]: [optionId] });
+      }
     } else {
-      const current = selections[group.id] || [];
       if (current.includes(optionId)) {
         setSelections({ ...selections, [group.id]: current.filter((id) => id !== optionId) });
       } else {
@@ -222,8 +227,10 @@ export const ProductConfiguratorModal: React.FC<ProductConfiguratorModalProps> =
                             <span>{opt.name}</span>
                             {isSelected && <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 ml-1" />}
                           </div>
-                          <span className={`text-[10px] font-bold ${opt.priceModifier > 0 ? 'text-amber-700 font-black' : 'text-slate-400'}`}>
-                            {opt.priceModifier > 0 ? `+$${opt.priceModifier}` : 'Incluido'}
+                          <span className={`text-[10px] font-bold ${opt.priceModifier > 0 ? 'text-amber-700 font-black' : 'text-emerald-600'}`}>
+                            {opt.priceModifier > 0
+                              ? `+$${opt.priceModifier.toLocaleString('es-AR')}`
+                              : 'Sin cargo'}
                           </span>
                         </button>
                       );

@@ -3,11 +3,19 @@ import { useApp } from '../context/AppContext';
 import { useCenters } from '../context/CenterContext';
 import { Item, Provider } from '../types';
 import { providersService } from '../services/providersService';
+import { itemsService } from '../services/itemsService';
+import { centerMastersService } from '../services/centerMastersService';
+import {
+  MasterReplicationPicker,
+  ReplicationSelection,
+  resolveReplicationCenterIds,
+} from './centers/MasterReplicationPicker';
 import { ModuleHelpModal } from './ui/ModuleHelpModal';
 import { SelectInput } from './ui/Form';
 import { SearchableSelect } from './ui/SearchableSelect';
 import { ConfigManagerModal } from './ui/ConfigManagerModal';
 import { ConfirmModal } from './ui/ConfirmModal';
+import { StandardDataTable, Column } from './ui/DataTable';
 import {
   Package,
   Plus,
@@ -24,6 +32,7 @@ import {
   HelpCircle,
   MapPin,
   Star,
+  Calendar,
 } from 'lucide-react';
 
 interface FormProviderEntry {
@@ -35,19 +44,23 @@ interface FormProviderEntry {
 
 export const ItemMasterView: React.FC = () => {
   const { 
-    items, providers, providerItems, addOrUpdateItem, addOrUpdateProvider, deleteItem, userRole,
+    items, allItems, providers, allProviders, providerItems, addOrUpdateItem, addOrUpdateProvider, deleteItem, userRole,
     itemCategories, setItemCategories,
     itemSubcategories, setItemSubcategories,
     itemUnits, setItemUnits,
-    priceHistory
+    priceHistory,
+    refreshMasterExtensions,
   } = useApp();
-  const { activeCenter } = useCenters();
+  const { activeCenter, activeCenterId, defaultCenterId, allCenters } = useCenters();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('todas');
+  const [createdDateFrom, setCreatedDateFrom] = useState('');
+  const [createdDateTo, setCreatedDateTo] = useState('');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [selectedItemDetail, setSelectedItemDetail] = useState<Item | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // New/Edit Item Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -65,6 +78,10 @@ export const ItemMasterView: React.FC = () => {
   const [formPrice, setFormPrice] = useState('1500');
   const [formLocation, setFormLocation] = useState('Depósito Seco');
   const [formProviders, setFormProviders] = useState<FormProviderEntry[]>([]);
+  const [itemReplication, setItemReplication] = useState<ReplicationSelection>({
+    mode: 'current',
+    customCenterIds: [],
+  });
   const [isSavingItem, setIsSavingItem] = useState(false);
   
   const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | 'unit' | null>(null);
@@ -78,6 +95,10 @@ export const ItemMasterView: React.FC = () => {
   const [newProvPhone, setNewProvPhone] = useState('');
   const [newProvWhatsapp, setNewProvWhatsapp] = useState('');
   const [newProvCuit, setNewProvCuit] = useState('');
+  const [provReplication, setProvReplication] = useState<ReplicationSelection>({
+    mode: 'current',
+    customCenterIds: [],
+  });
   const [isSavingProvider, setIsSavingProvider] = useState(false);
 
 
@@ -88,7 +109,7 @@ export const ItemMasterView: React.FC = () => {
     try {
       const newProv: Provider = {
         id: 'prov-' + Date.now(),
-        code: providersService.generateNextCode(providers),
+        code: providersService.generateNextCode(allProviders),
         name: newProvName.trim(),
         commercialName: newProvCommercialName.trim() || newProvName.trim(),
         rubro: newProvRubro || formCategory || 'Almacén',
@@ -99,6 +120,19 @@ export const ItemMasterView: React.FC = () => {
       };
       const saved = await addOrUpdateProvider(newProv);
       if (saved) {
+        const targetCenterIds = resolveReplicationCenterIds(
+          provReplication,
+          activeCenterId,
+          defaultCenterId,
+          allCenters
+        );
+        await centerMastersService.applyInitialExtension({
+          entityType: 'providers',
+          entityId: saved.id,
+          allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+          targetCenterIds,
+        });
+        await refreshMasterExtensions();
         setFormProviders((prev) => {
           if (prev.some((fp) => fp.providerId === saved.id)) return prev;
           return [
@@ -169,6 +203,7 @@ export const ItemMasterView: React.FC = () => {
 
   const handleOpenNewItemModal = () => {
     setEditingItem(null);
+    setSaveError(null);
     setFormName('');
     setFormCategory(itemCategories.find(c => c.active)?.name || 'Almacén');
     setFormSubcategory(itemSubcategories.find(c => c.active)?.name || '');
@@ -181,11 +216,13 @@ export const ItemMasterView: React.FC = () => {
     setFormPrice('');
     setFormLocation('');
     setFormProviders([]);
+    setItemReplication({ mode: 'current', customCenterIds: [] });
     setIsModalOpen(true);
   };
 
   const handleEditItem = (item: Item) => {
     setEditingItem(item);
+    setSaveError(null);
     setFormName(item.name);
     setFormCategory(item.category);
     setFormSubcategory(item.subcategory);
@@ -221,40 +258,195 @@ export const ItemMasterView: React.FC = () => {
     setIsModalOpen(true); // open edit form
   };
 
+  const toLocalDateKey = (iso?: string): string => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const formatCreatedAt = (iso?: string): { date: string; time: string } | null => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return {
+      date: d.toLocaleDateString('es-AR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      }),
+      time: d.toLocaleTimeString('es-AR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    };
+  };
+
   const categories = Array.from(new Set(items.map((i) => i.category)));
 
   const filteredItems = items.filter((item) => {
     if (selectedCategory !== 'todas' && item.category !== selectedCategory) return false;
     if (showLowStockOnly && item.currentStock >= item.minStock) return false;
+    if (createdDateFrom || createdDateTo) {
+      const itemDateKey = toLocalDateKey(item.createdAt);
+      if (!itemDateKey) return false;
+      if (createdDateFrom && itemDateKey < createdDateFrom) return false;
+      if (createdDateTo && itemDateKey > createdDateTo) return false;
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       const matchName = item.name.toLowerCase().includes(q) || item.brand.toLowerCase().includes(q);
       const matchCode = item.code.toLowerCase().includes(q);
-      if (!matchName && !matchCode) return false;
+      const formattedDate = formatCreatedAt(item.createdAt)?.date || '';
+      const dateKey = toLocalDateKey(item.createdAt);
+      const matchDate = formattedDate.includes(q) || dateKey.includes(q);
+      if (!matchName && !matchCode && !matchDate) return false;
     }
     return true;
   });
+
+  const itemColumns: Column<Item>[] = [
+    {
+      key: 'code',
+      header: 'Código',
+      sortable: true,
+      render: (item) => <span className="font-mono font-bold text-slate-500">{item.code}</span>,
+    },
+    {
+      key: 'name',
+      header: 'Insumo / Marca',
+      sortable: true,
+      render: (item) => (
+        <div>
+          <span className="font-bold text-slate-900 block">{item.name}</span>
+          <span className="text-[10px] text-slate-400">{item.brand}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'category',
+      header: 'Categoría',
+      sortable: true,
+      render: (item) => <span className="text-slate-600">{item.category}</span>,
+    },
+    {
+      key: 'location',
+      header: 'Ubicación Depósito',
+      sortable: true,
+      render: (item) => <span className="text-slate-600">{item.location}</span>,
+    },
+    {
+      key: 'currentStock',
+      header: 'Stock Actual',
+      sortable: true,
+      align: 'center',
+      render: (item) => {
+        const isLow = item.currentStock < item.minStock;
+        const isOut = item.currentStock === 0;
+        return (
+          <span
+            className={`font-black px-2.5 py-0.5 rounded-full text-xs ${
+              isOut
+                ? 'bg-rose-100 text-rose-800'
+                : isLow
+                ? 'bg-amber-100 text-amber-800'
+                : 'bg-emerald-100 text-emerald-800'
+            }`}
+          >
+            {item.currentStock} {item.storageUnit}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'minStock',
+      header: 'Mín / Máx',
+      align: 'center',
+      render: (item) => (
+        <span className="text-slate-500">
+          {item.minStock} / {item.maxStock} {item.storageUnit}
+        </span>
+      ),
+    },
+    {
+      key: 'currentPrice',
+      header: 'Precio Vigente',
+      sortable: true,
+      align: 'right',
+      render: (item) => (
+        <span className="font-black text-slate-900">
+          $ {item.currentPrice.toLocaleString('es-AR')} / {item.storageUnit}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
+      header: 'Fecha Creación',
+      sortable: true,
+      align: 'center',
+      render: (item) => {
+        const formatted = formatCreatedAt(item.createdAt);
+        if (!formatted) {
+          return <span className="text-slate-400">—</span>;
+        }
+        return (
+          <div className="leading-tight whitespace-nowrap">
+            <span className="font-mono font-semibold text-slate-700 block">{formatted.date}</span>
+            <span className="font-mono text-[10px] text-slate-400">{formatted.time}</span>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Detalle',
+      align: 'center',
+      render: (item) => (
+        <button
+          type="button"
+          onClick={() => setSelectedItemDetail(item)}
+          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg transition cursor-pointer"
+        >
+          Ver Ficha
+        </button>
+      ),
+    },
+  ];
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || isSavingItem) return;
 
+    setSaveError(null);
+
+    const parsedPackQty = Number(formPackQty);
+    const parsedMinStock = Number(formMinStock);
+    const parsedMaxStock = Number(formMaxStock);
+    const parsedPrice = Number(formPrice);
+
     const newItem: Item = {
       id: editingItem ? editingItem.id : 'item-' + Date.now(),
-      code: editingItem ? editingItem.code : 'INS-' + Math.floor(100 + Math.random() * 900),
-      name: formName,
-      description: formName,
-      category: formCategory,
+      code: editingItem ? editingItem.code : itemsService.generateNextCode(allItems),
+      name: formName.trim(),
+      description: formName.trim(),
+      category: formCategory || itemCategories.find((c) => c.active)?.name || 'Almacén',
       subcategory: formSubcategory,
-      brand: formBrand || 'Genérica',
-      storageUnit: formStorageUnit,
-      purchaseUnit: formPurchaseUnit,
-      packQuantity: Number(formPackQty) || 1,
-      location: formLocation,
-      currentStock: editingItem ? editingItem.currentStock : Number(formMinStock),
-      minStock: Number(formMinStock),
-      maxStock: Number(formMaxStock),
-      currentPrice: Number(formPrice),
+      brand: formBrand.trim() || 'Genérica',
+      storageUnit: formStorageUnit || itemUnits.find((u) => u.active)?.name || 'un',
+      purchaseUnit: formPurchaseUnit || itemUnits.find((u) => u.active)?.name || 'un',
+      packQuantity: Number.isFinite(parsedPackQty) && parsedPackQty > 0 ? parsedPackQty : 1,
+      location: formLocation.trim(),
+      currentStock: editingItem
+        ? editingItem.currentStock
+        : Number.isFinite(parsedMinStock)
+        ? parsedMinStock
+        : 0,
+      minStock: Number.isFinite(parsedMinStock) ? parsedMinStock : 0,
+      maxStock: Number.isFinite(parsedMaxStock) ? parsedMaxStock : 0,
+      currentPrice: Number.isFinite(parsedPrice) ? parsedPrice : 0,
       active: true,
     };
 
@@ -276,14 +468,45 @@ export const ItemMasterView: React.FC = () => {
 
     setIsSavingItem(true);
     try {
-      await addOrUpdateItem(newItem, providerRelationsPayload);
+      const result = await addOrUpdateItem(newItem, providerRelationsPayload);
+
+      if (!result.ok) {
+        setSaveError(
+          result.error ||
+            'No se pudo guardar el insumo en la base de datos. Revisá los datos e intentá nuevamente.'
+        );
+        return;
+      }
+
+      if (!editingItem && result.item?.id) {
+        const targetCenterIds = resolveReplicationCenterIds(
+          itemReplication,
+          activeCenterId,
+          defaultCenterId,
+          allCenters
+        );
+        await centerMastersService.applyInitialExtension({
+          entityType: 'items',
+          entityId: result.item.id,
+          allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+          targetCenterIds,
+          primaryCenterId: activeCenterId && activeCenterId !== 'ALL' ? activeCenterId : defaultCenterId,
+          itemDefaults: {
+            currentStock: newItem.currentStock,
+            minStock: newItem.minStock,
+            maxStock: newItem.maxStock,
+            location: newItem.location,
+          },
+        });
+        await refreshMasterExtensions();
+      }
 
       setIsModalOpen(false);
       setSuccessModalInfo({
         title: editingItem ? 'Insumo Modificado' : 'Insumo Registrado',
-        message: editingItem 
-          ? `El insumo "${newItem.name}" ha sido actualizado correctamente.`
-          : `El insumo "${newItem.name}" ha sido registrado correctamente.`,
+        message: editingItem
+          ? `El insumo "${result.item?.name || newItem.name}" ha sido actualizado correctamente.`
+          : `El insumo "${result.item?.name || newItem.name}" (${result.item?.code || newItem.code}) ha sido registrado correctamente.`,
       });
     } finally {
       setIsSavingItem(false);
@@ -326,8 +549,8 @@ export const ItemMasterView: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar insumo por nombre o código..."
-            className="w-full sm:w-52 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+            placeholder="Buscar insumo por nombre, código o fecha..."
+            className="w-full sm:w-56 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
 
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full sm:w-auto">
@@ -343,6 +566,42 @@ export const ItemMasterView: React.FC = () => {
                 </option>
               ))}
             </select>
+
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-700 shrink-0">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">Creación:</span>
+              <input
+                type="date"
+                value={createdDateFrom}
+                onChange={(e) => setCreatedDateFrom(e.target.value)}
+                aria-label="Fecha de creación desde"
+                title="Fecha de creación desde"
+                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
+              />
+              <span className="text-slate-400">–</span>
+              <input
+                type="date"
+                value={createdDateTo}
+                onChange={(e) => setCreatedDateTo(e.target.value)}
+                aria-label="Fecha de creación hasta"
+                title="Fecha de creación hasta"
+                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
+              />
+              {(createdDateFrom || createdDateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatedDateFrom('');
+                    setCreatedDateTo('');
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                  title="Limpiar filtro de fecha"
+                  aria-label="Limpiar filtro de fecha"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
             <button
               onClick={() => setShowLowStockOnly(!showLowStockOnly)}
@@ -367,69 +626,16 @@ export const ItemMasterView: React.FC = () => {
       </div>
 
       {/* Item Table Grid */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
-                <th className="p-3">Código</th>
-                <th className="p-3">Insumo / Marca</th>
-                <th className="p-3">Categoría</th>
-                <th className="p-3">Ubicación Depósito</th>
-                <th className="p-3 text-center">Stock Actual</th>
-                <th className="p-3 text-center">Mín / Máx</th>
-                <th className="p-3 text-right">Precio Vigente</th>
-                <th className="p-3 text-center">Detalle</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredItems.map((item) => {
-                const isLow = item.currentStock < item.minStock;
-                const isOut = item.currentStock === 0;
-
-                return (
-                  <tr key={item.id} className="hover:bg-slate-50 transition">
-                    <td className="p-3 font-mono font-bold text-slate-500">{item.code}</td>
-                    <td className="p-3">
-                      <span className="font-bold text-slate-900 block">{item.name}</span>
-                      <span className="text-[10px] text-slate-400">{item.brand}</span>
-                    </td>
-                    <td className="p-3 text-slate-600">{item.category}</td>
-                    <td className="p-3 text-slate-600">{item.location}</td>
-                    <td className="p-3 text-center">
-                      <span
-                        className={`font-black px-2.5 py-0.5 rounded-full text-xs ${
-                          isOut
-                            ? 'bg-rose-100 text-rose-800'
-                            : isLow
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {item.currentStock} {item.storageUnit}
-                      </span>
-                    </td>
-                    <td className="p-3 text-center text-slate-500">
-                      {item.minStock} / {item.maxStock} {item.storageUnit}
-                    </td>
-                    <td className="p-3 text-right font-black text-slate-900">
-                      $ {item.currentPrice.toLocaleString('es-AR')} / {item.storageUnit}
-                    </td>
-                    <td className="p-3 text-center">
-                      <button
-                        onClick={() => setSelectedItemDetail(item)}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg transition"
-                      >
-                        Ver Ficha
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <StandardDataTable
+        data={filteredItems}
+        columns={itemColumns}
+        keyExtractor={(item) => item.id}
+        emptyMessage="No se encontraron insumos para mostrar."
+        pageSize={10}
+        pageSizeOptions={[10]}
+        maxBodyHeight="min(55vh, 480px)"
+        hideScrollbar
+      />
 
       {/* ITEM DETAIL MODAL */}
       {selectedItemDetail && (
@@ -477,6 +683,14 @@ export const ItemMasterView: React.FC = () => {
                   {selectedItemDetail.currentStock} {selectedItemDetail.storageUnit}
                 </span>
               </div>
+              {formatCreatedAt(selectedItemDetail.createdAt) && (
+                <div className="bg-slate-50 p-3 rounded-xl col-span-2 flex items-center justify-between">
+                  <span className="text-slate-400 font-medium">Fecha de Creación:</span>
+                  <span className="font-mono font-bold text-slate-800">
+                    {formatCreatedAt(selectedItemDetail.createdAt)?.date} · {formatCreatedAt(selectedItemDetail.createdAt)?.time}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Providers for this item */}
@@ -597,6 +811,16 @@ export const ItemMasterView: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {saveError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold block">No se pudo guardar el insumo</span>
+                  <span className="text-[11px]">{saveError}</span>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="col-span-2">
@@ -745,6 +969,7 @@ export const ItemMasterView: React.FC = () => {
                       setNewProvPhone('');
                       setNewProvWhatsapp('');
                       setNewProvCuit('');
+                      setProvReplication({ mode: 'current', customCenterIds: [] });
                       setIsNewProviderModalOpen(true);
                     }}
                     className="inline-flex items-center gap-1 px-2 py-0.5 bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 hover:border-orange-300 rounded-lg text-[11px] font-bold transition shadow-2xs cursor-pointer"
@@ -837,6 +1062,17 @@ export const ItemMasterView: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            {!editingItem && (
+              <MasterReplicationPicker
+                entityLabel="insumo"
+                allCenters={allCenters}
+                activeCenterId={activeCenterId}
+                defaultCenterId={defaultCenterId}
+                value={itemReplication}
+                onChange={setItemReplication}
+              />
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -960,6 +1196,15 @@ export const ItemMasterView: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            <MasterReplicationPicker
+              entityLabel="proveedor"
+              allCenters={allCenters}
+              activeCenterId={activeCenterId}
+              defaultCenterId={defaultCenterId}
+              value={provReplication}
+              onChange={setProvReplication}
+            />
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button

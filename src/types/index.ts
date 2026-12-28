@@ -91,6 +91,7 @@ export interface Item {
   currentPrice: number;
   active: boolean;
   notes?: string;
+  createdAt?: string;
 }
 
 export interface ProviderItemRelation {
@@ -390,8 +391,60 @@ export interface CenterProductOverride {
   centerId: string;
   itemType: CenterOverrideItemType;
   productId: string;
+  isExtended?: boolean;
   isAvailable: boolean;
   priceOverride: number | null;
+  updatedAt?: string;
+}
+
+export type MasterEntityType = 'items' | 'providers' | 'productions' | 'catalog' | 'substitutions';
+
+export type RecipeSubstitutionTargetType = 'all' | 'sale_product' | 'production';
+export type RecipeSubstitutionAction = 'replace' | 'exclude';
+
+export interface CenterRecipeSubstitution {
+  id: string;
+  centerId: string;
+  targetType: RecipeSubstitutionTargetType;
+  targetId?: string | null;
+  originalItemId: string;
+  action: RecipeSubstitutionAction;
+  replacementItemId?: string | null;
+  replacementQuantity?: number | null;
+  replacementUnit?: string | null;
+  notes?: string;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CenterItemExtension {
+  id?: string;
+  centerId: string;
+  itemId: string;
+  isExtended: boolean;
+  currentStock: number;
+  minStock: number;
+  maxStock: number | null;
+  location?: string;
+  updatedAt?: string;
+}
+
+export interface CenterProviderExtension {
+  id?: string;
+  centerId: string;
+  providerId: string;
+  isExtended: boolean;
+  orderDays?: string[];
+  deliveryDays?: string[];
+  updatedAt?: string;
+}
+
+export interface CenterProductionExtension {
+  id?: string;
+  centerId: string;
+  productionId: string;
+  isExtended: boolean;
   updatedAt?: string;
 }
 
@@ -1066,6 +1119,7 @@ export interface SaleProduct {
   active: boolean;
   recipe?: RecipeComponent[]; // Componentes de la receta (alias)
   recipeComponents?: RecipeComponent[]; // Solo Fabricación: componentes de la receta
+  extraGroups?: ProductOptionGroup[]; // Grupos de extras / acompañamientos (con o sin costo adicional)
   createdAt?: string;
   updatedAt?: string;
 }

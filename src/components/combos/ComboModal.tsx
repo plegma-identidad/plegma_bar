@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useCenters } from '../../context/CenterContext';
+import { centerMastersService } from '../../services/centerMastersService';
+import {
+  MasterReplicationPicker,
+  ReplicationSelection,
+  resolveReplicationCenterIds,
+} from '../centers/MasterReplicationPicker';
 import {
   Combo,
   ComboSection,
@@ -80,7 +87,14 @@ export const ComboModal: React.FC<ComboModalProps> = ({
     saveSaleCategories,
     saveSaleSubcategories,
     showToast,
+    refreshMasterExtensions,
   } = useApp();
+  const { allCenters, activeCenterId, defaultCenterId } = useCenters();
+
+  const [replication, setReplication] = useState<ReplicationSelection>({
+    mode: 'current',
+    customCenterIds: [],
+  });
 
   // Estados de Ficha General
   const [code, setCode] = useState('');
@@ -555,6 +569,26 @@ export const ComboModal: React.FC<ComboModalProps> = ({
 
       const result = await addOrUpdateCombo(payload);
       if (result.success) {
+        if (!comboToEdit && result.combo?.id) {
+          const targetCenterIds = resolveReplicationCenterIds(
+            replication,
+            activeCenterId,
+            defaultCenterId,
+            allCenters
+          );
+          await centerMastersService.applyInitialExtension({
+            entityType: 'catalog',
+            catalogItemType: 'combo',
+            entityId: result.combo.id,
+            allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+            targetCenterIds,
+            catalogDefaults: {
+              sellingPrice: Number(sellingPrice) || 0,
+              active,
+            },
+          });
+          await refreshMasterExtensions();
+        }
         onClose();
       }
     } finally {
@@ -1464,6 +1498,17 @@ export const ComboModal: React.FC<ComboModalProps> = ({
                 )}
               </div>
             </div>
+          )}
+
+          {!comboToEdit && (
+            <MasterReplicationPicker
+              entityLabel="combo"
+              allCenters={allCenters}
+              activeCenterId={activeCenterId}
+              defaultCenterId={defaultCenterId}
+              value={replication}
+              onChange={setReplication}
+            />
           )}
 
           {/* Footer de Acciones */}

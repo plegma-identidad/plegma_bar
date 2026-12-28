@@ -297,6 +297,10 @@ export const EmployeeMasterView: React.FC = () => {
         searchFilterKey={(emp) =>
           `${emp.dni ?? ''} ${String(emp.dni ?? '').replace(/\D/g, '')} ${emp.name ?? ''} ${emp.position ?? ''} ${emp.profile ?? ''} ${emp.phone ?? ''} ${emp.loginEmail ?? ''}`
         }
+        pageSize={10}
+        pageSizeOptions={[10]}
+        maxBodyHeight="min(55vh, 480px)"
+        hideScrollbar
         headerActions={
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Position Filter */}

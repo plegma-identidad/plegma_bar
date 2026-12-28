@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useCenters } from '../../context/CenterContext';
+import { centerMastersService } from '../../services/centerMastersService';
+import {
+  MasterReplicationPicker,
+  ReplicationSelection,
+  resolveReplicationCenterIds,
+} from '../centers/MasterReplicationPicker';
 import { ProductionProduct, ProductionRecipeItem } from '../../types';
 import { Button } from '../ui/Button';
 import { FormField, TextInput, SelectInput } from '../ui/Form';
@@ -91,7 +98,14 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
     setProductionUnits,
     setProductionWarehouses,
     showToast,
+    refreshMasterExtensions,
   } = useApp();
+  const { allCenters, activeCenterId, defaultCenterId } = useCenters();
+
+  const [replication, setReplication] = useState<ReplicationSelection>({
+    mode: 'current',
+    customCenterIds: [],
+  });
 
   // Modal de configuración dinámica de Categorías, Subcategorías, Unidades y Almacenes
   const [configModalType, setConfigModalType] = useState<'category' | 'subcategory' | 'unit' | 'warehouse' | null>(null);
@@ -610,6 +624,21 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
 
     const res = await addOrUpdateProductionProduct(payload);
     if (res.success) {
+      if (!productToEdit && res.product?.id) {
+        const targetCenterIds = resolveReplicationCenterIds(
+          replication,
+          activeCenterId,
+          defaultCenterId,
+          allCenters
+        );
+        await centerMastersService.applyInitialExtension({
+          entityType: 'productions',
+          entityId: res.product.id,
+          allCenterIds: allCenters.filter((c) => c.active).map((c) => c.id),
+          targetCenterIds,
+        });
+        await refreshMasterExtensions();
+      }
       onClose();
     } else {
       setFormError(res.message);
@@ -1383,6 +1412,17 @@ export const ProductionModal: React.FC<ProductionModalProps> = ({
               )}
             </div>
           </div>
+
+          {!productToEdit && (
+            <MasterReplicationPicker
+              entityLabel="producción"
+              allCenters={allCenters}
+              activeCenterId={activeCenterId}
+              defaultCenterId={defaultCenterId}
+              value={replication}
+              onChange={setReplication}
+            />
+          )}
         </form>
 
         {/* Footer del Modal */}

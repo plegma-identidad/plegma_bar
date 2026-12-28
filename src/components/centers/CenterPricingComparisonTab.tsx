@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -38,6 +40,8 @@ const fmt = (n: number) =>
     minimumFractionDigits: 0,
   }).format(n);
 
+const PAGE_SIZE = 10;
+
 interface CenterPricingComparisonTabProps {
   canManage: boolean;
 }
@@ -56,6 +60,7 @@ export const CenterPricingComparisonTab: React.FC<CenterPricingComparisonTabProp
   const [typeFilter, setTypeFilter] = useState<'all' | 'sale_product' | 'combo'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('Todas');
   const [onlyDiffsOrPaused, setOnlyDiffsOrPaused] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Edición inline de celda (centerId::itemType::productId)
   const [editingCellKey, setEditingCellKey] = useState<string | null>(null);
@@ -197,6 +202,15 @@ export const CenterPricingComparisonTab: React.FC<CenterPricingComparisonTabProp
     activeCenters,
     overrideMap,
   ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, typeFilter, categoryFilter, onlyDiffsOrPaused, filteredRows.length]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const paginatedRows = filteredRows.slice(startIdx, startIdx + PAGE_SIZE);
 
   const handleToggleAvailability = async (row: UnifiedCatalogRow, centerId: string) => {
     if (!canManage) return;
@@ -514,20 +528,26 @@ export const CenterPricingComparisonTab: React.FC<CenterPricingComparisonTabProp
 
       {/* Tabla Matriz Comparativa */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Tabla comparativa de precios y disponibilidad"
+          className="w-full max-w-full overflow-auto no-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60"
+          style={{ maxHeight: 'min(55vh, 480px)' }}
+        >
           <table className="w-full text-left border-collapse">
-            <thead>
+            <thead className="sticky top-0 z-20">
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
-                <th className="py-3 px-4 min-w-[220px] sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
+                <th className="py-3 px-4 min-w-[220px] sticky left-0 bg-slate-50 z-30 border-r border-slate-200">
                   Producto / Combo
                 </th>
-                <th className="py-3 px-4 text-right min-w-[130px] bg-slate-100/80 border-r border-slate-200">
+                <th className="py-3 px-4 text-right min-w-[130px] bg-slate-100 border-r border-slate-200">
                   Casa Madre
                 </th>
                 {activeCenters.map((center) => (
                   <th
                     key={center.id}
-                    className="py-2.5 px-3 min-w-[190px] border-r border-slate-100 last:border-r-0"
+                    className="py-2.5 px-3 min-w-[190px] bg-slate-50 border-r border-slate-100 last:border-r-0"
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="min-w-0">
@@ -579,7 +599,7 @@ export const CenterPricingComparisonTab: React.FC<CenterPricingComparisonTabProp
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => (
+                paginatedRows.map((row) => (
                   <tr key={row.key} className="hover:bg-slate-50/70 transition">
                     <td className="py-3 px-4 sticky left-0 bg-white z-10 border-r border-slate-200">
                       <div className="flex items-start gap-2">
@@ -762,6 +782,46 @@ export const CenterPricingComparisonTab: React.FC<CenterPricingComparisonTabProp
             </tbody>
           </table>
         </div>
+
+        {/* Paginado (máx 10 registros por página) */}
+        {!isLoading && filteredRows.length > 0 && (
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="text-slate-500 font-medium">
+              Mostrando <strong>{startIdx + 1}</strong>–
+              <strong>{Math.min(startIdx + PAGE_SIZE, filteredRows.length)}</strong> de{' '}
+              <strong>{filteredRows.length}</strong> registros
+              {filteredRows.length !== catalogRows.length && (
+                <> (filtrados de {catalogRows.length})</>
+              )}
+            </span>
+
+            <div className="inline-flex items-center gap-1.5 self-end sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Anterior</span>
+              </button>
+
+              <span className="px-2.5 py-1 text-slate-600 font-bold">
+                Página {safePage} de {totalPages}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span>Siguiente</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

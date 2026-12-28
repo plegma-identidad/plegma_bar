@@ -14,6 +14,7 @@ function mapOverrideRow(row: any): CenterProductOverride {
     centerId: row.center_id,
     itemType: (row.item_type as CenterOverrideItemType) || 'sale_product',
     productId: row.product_id,
+    isExtended: row.is_extended ?? true,
     isAvailable: row.is_available ?? true,
     priceOverride: row.price_override != null ? Number(row.price_override) : null,
     updatedAt: row.updated_at || undefined,
@@ -72,6 +73,7 @@ export const centerPricingService = {
     centerId: string;
     itemType: CenterOverrideItemType;
     productId: string;
+    isExtended?: boolean;
     isAvailable: boolean;
     priceOverride: number | null;
   }): Promise<{ data: CenterProductOverride | null; error?: string }> {
@@ -79,7 +81,7 @@ export const centerPricingService = {
       return { data: null, error: 'Identificadores inválidos para guardar el precio por concesión.' };
     }
     try {
-      const dbRow = {
+      const baseRow = {
         center_id: payload.centerId,
         item_type: payload.itemType,
         product_id: payload.productId,
@@ -90,12 +92,27 @@ export const centerPricingService = {
             : null,
         updated_at: new Date().toISOString(),
       };
+      const extendedRow = {
+        ...baseRow,
+        is_extended: payload.isExtended ?? true,
+      };
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('center_product_overrides')
-        .upsert(dbRow, { onConflict: 'center_id,item_type,product_id' })
+        .upsert(extendedRow, { onConflict: 'center_id,item_type,product_id' })
         .select('*')
         .single();
+
+      // Fallback si is_extended aún no fue migrado
+      if (error && (error.code === '42703' || error.code === 'PGRST204' || (error.message || '').includes('is_extended'))) {
+        const retry = await supabase
+          .from('center_product_overrides')
+          .upsert(baseRow, { onConflict: 'center_id,item_type,product_id' })
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         return {
